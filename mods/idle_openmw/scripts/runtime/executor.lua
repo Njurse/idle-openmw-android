@@ -625,8 +625,10 @@ function Executor:equip(recordId, byUs)
     end
   end
   outfit[slotValue] = object
-  -- setEquipment may only be used on self, which is exactly what a PLAYER script has
-  local ok = pcall(function() types.Actor.setEquipment(actor, outfit) end)
+  -- setEquipment needs the SelfObject (`openmw.self`), NOT `self.object`: measured live with
+  -- `probe outfit`, the LObject form throws "expected userdata, received sol.MWLua::LObject".
+  local selfActor = util.isObject(self.env.self) and self.env.self or actor
+  local ok = pcall(function() types.Actor.setEquipment(selfActor, outfit) end)
   if not ok then return false, ('the engine refused to equip %s'):format(tostring(recordId)) end
 
   self.applied.equips = (self.applied.equips or 0) + 1

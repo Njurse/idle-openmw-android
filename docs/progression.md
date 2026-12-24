@@ -30,3 +30,9 @@ The mod cannot drive dialogue (docs/limitations.md 1.2), so it does not "do" que
 ### What the player puts on stays on
 
 `gear.observePins` compares the worn outfit between snapshots. A slot that changes without the picker having asked for it (the console's inventory, or the game's own window) is **pinned**, as is a slot the player empties. Pinned slots are skipped by `gear.plan`, logged as "Keeping your choice in <slot>", and saved with the director. The first snapshot is only a baseline, so the starting outfit is still the picker's to improve. `gear.unpin(pins, slot)` hands a slot back; the inventory UI will need a button for it. Known gap: if combat has to draw a weapon from the pack because nothing is in hand, that equip reads as the player's choice and pins the weapon slot.
+
+## Verified live (probe, 2026-12-24)
+
+- Skill base, attribute base and `level.current` writes work from `openmw.self`; the `self.object` form throws "Allowed only in local scripts for 'openmw.self'".
+- `getEquipment` answers slot -> item; `setEquipment` works with `openmw.self` and fails with `self.object` (so `Executor:equip` now uses `self`).
+- Weapon and armor records report damage (steel longsword 20) and base armor (steel cuirass 15).
