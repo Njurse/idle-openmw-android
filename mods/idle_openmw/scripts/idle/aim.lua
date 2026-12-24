@@ -28,6 +28,8 @@ local M = {}
 --- value is a game setting (apps/openmw/mwworld/worldimp.cpp:890 reads it), which means it is
 --- moddable and therefore NOT a constant: read it, do not assume it.
 M.DEFAULT_REACH = 128
+--- Failed look attempts after which a door is simply activated (see `step`).
+M.AIM_GIVE_UP = 3
 
 --- Distance at which walking to a target counts as arrived. Slightly INSIDE the reach, so the
 --- actor stops before it is already close enough (otherwise it stutters on the boundary).
@@ -145,6 +147,17 @@ function M.chooseExit(doors, reach, playerPosition)
   end
 
   if looked then return looked, 'the door under the crosshair' end
+  -- a teleport door that leads OUTDOORS beats one that leads to another room: inside a tavern the
+  -- stairs/cellar doors are teleports too, and taking one only moves us deeper in
+  local outdoors, outdoorsDistance = nil, nil
+  for _, door in ipairs(doors) do
+    if door.position and door.isTeleport == true and door.destExterior == true then
+      local away = door.distance
+      if away == nil and playerPosition then away = M.distance(playerPosition, door.position) end
+      if outdoorsDistance == nil or (away or 0) < outdoorsDistance then outdoors, outdoorsDistance = door, away or 0 end
+    end
+  end
+  if outdoors then return outdoors, 'the nearest teleport door that leads outside' end
   if teleport then
     local why = 'the nearest teleport door'
     if reach and M.inReach(teleportDistance, reach) then why = why .. ' (already in reach)' end
@@ -186,6 +199,17 @@ function M.step(target, playerPosition, reach, options)
   end
   -- in reach, but not yet pointed at it: this is the step a hand-played game calls "look up at
   -- the hatch and press Space"
+  -- ...but `activateBy` never needed the crosshair: it is the engine's own use call. When the ray
+  -- keeps missing (a door seen edge-on, a wall in the way, an interior camera) aiming is a ritual,
+  -- not a requirement, so after a few failed looks just use the door.
+  if options.aimed ~= true and (options.aimFailures or 0) >= (options.aimGiveUp or M.AIM_GIVE_UP) then
+    return {
+      step = 'activate', direct = true,
+      reason = string.format('%.0f away, within reach %.0f; the crosshair would not settle, using it directly',
+        away, reach),
+      distance = away, reach = reach, plan = plan,
+    }
+  end
   if options.aimed ~= true then
     return {
       step = 'aim',

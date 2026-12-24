@@ -214,6 +214,7 @@ function M.scan(descriptors, opts)
     local current = nearest[key]
     if not current or (distance and distance < (current.distance or math.huge)) then
       nearest[key] = {
+        id = descriptor.id,
         name = descriptor.name,
         position = descriptor.position,
         distance = distance,

@@ -1596,6 +1596,7 @@ local function updateExit()
     exit.targetId = chosen.id
     exit.aimed = false
     exit.tries = 0
+    exit.aimFailures = 0
     print(string.format('idle-openmw: exit -> target %s (%s): %s',
       tostring(chosen.name or chosen.recordId or chosen.id), tostring(chosen.id), tostring(why)))
   end
@@ -1607,12 +1608,29 @@ local function updateExit()
   end
 
   -- ---- decide the step ---------------------------------------------------
-  local decision = aimMod.step(chosen, from, reach, { aimed = exit.aimed })
+  local decision = aimMod.step(chosen, from, reach,
+    { aimed = exit.aimed, aimFailures = exit.aimFailures or 0 })
 
   if decision.step == 'move' then
     exit.phase = 'move'
+    -- Walk to a navmesh point IN FRONT of the door, not to the hinge: the door sits in a wall,
+    -- and a route aimed at it snaps somewhere unreachable (tapDoor.resolveApproach, same fix as
+    -- the tap-to-enter walk). Resolved once per target; the door's own spot is the fallback.
+    if exit.approachFor ~= chosen.id then
+      exit.approachFor = chosen.id
+      exit.approach = nil
+      local found = tapDoorMod.resolveApproach({ position = chosen.position, yaw = doorYaw(target.object) },
+        from, makeNavPort())
+      if found and found.point then
+        exit.approach = found.point
+        print(('idle-openmw: exit -> standing point %.0f,%.0f (tag=%s, %s/%s reachable)'):format(
+          found.point.x, found.point.y, tostring(found.tag), tostring(found.reachable), tostring(found.tried)))
+      else
+        print('idle-openmw: exit -> no reachable standing point (' .. tostring(found and found.reason) .. '); walking to the door')
+      end
+    end
     -- the executor's own route: it pathfinds and steers the character controls
-    state.executor:submit({ { type = 'move', dest = chosen.position, run = false } })
+    state.executor:submit({ { type = 'move', dest = exit.approach or chosen.position, run = false } })
     if elapsed - (exit.lastReport or 0) >= EXIT_REPORT_EVERY then
       exit.lastReport = elapsed
       print(string.format('idle-openmw: exit -> walking to it (%.0f away, reach %.0f)',
@@ -1632,6 +1650,7 @@ local function updateExit()
       print('idle-openmw: exit -> ' .. interactMod.describeAim(trace)
         .. (trace.above and ' -- it is UP, so we look up' or ''))
     else
+      exit.aimFailures = (exit.aimFailures or 0) + 1
       -- not a failure yet: the camera may need a frame to settle before the ray agrees
       if elapsed - (exit.lastReport or 0) >= EXIT_REPORT_EVERY then
         exit.lastReport = elapsed
@@ -1645,8 +1664,9 @@ local function updateExit()
     exit.phase = 'activate'
     exit.tries = (exit.tries or 0) + 1
     local result = interactMod.activate(env, target.object, player)
-    print(string.format('idle-openmw: exit -> using %s (try %d): %s',
+    print(string.format('idle-openmw: exit -> using %s (try %d%s): %s',
       tostring(chosen.name or chosen.recordId or chosen.id), exit.tries,
+      decision.direct and ', crosshair skipped' or '',
       result.ok and 'called' or ('failed: ' .. tostring(result.reason))))
     exit.phase = 'verify'
     exit.verifyAt = frame

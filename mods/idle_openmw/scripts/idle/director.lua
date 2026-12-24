@@ -58,6 +58,7 @@ local GEAR_RETRY_SECONDS = 300       -- sim seconds before gear that did not sti
 local LEVEL_UP_RETRY_SECONDS = 600   -- sim seconds before a level-up that did not land is retried
 local goalScoring = require('scripts.idle.goalScoring')
 local townSeek = require('scripts.idle.townSeek')
+local chaseCap = require('scripts.idle.chaseCap')
 local pathRetry = require('scripts.idle.pathRetry')
 local settlement = require('scripts.idle.settlement')
 local goalCommit = require('scripts.idle.goalCommit')
@@ -545,6 +546,11 @@ function Director:tick(dt, snapshot)
   view.questMomentum = questLog.momentum(self.questLog, self.time)
   local world = snapshot.world or {}
   world.town = townSeek.assess(snapshot.player, self.cfg, world)
+  -- do not chase what cannot be caught: a far or unreachable target is banned for a while and
+  -- hidden from the scorer, so seek_town / explore resume (scripts/idle/chaseCap.lua)
+  self.chase = self.chase or chaseCap.new()
+  local chaseWhy = chaseCap.apply(self.chase, world, self.goal == 'fight', self.time)
+  if chaseWhy then self:logLine('Giving up the chase: ' .. chaseWhy .. '; ignoring it for ' .. chaseCap.BAN_SECONDS .. 's', 'info') end
   self.view = view
   self.snapshot = snapshot
   self:_watchSettlement((snapshot.player or {}).cell)

@@ -533,6 +533,10 @@ local function readDoor(builder, object, env)
   if door.destCell and type(door.destCell) == 'function' then
     local destCell = probe(door.destCell, object)
     if destCell and destCell.name then builder:set('destCell', readField(destCell, 'name')) end
+    if destCell then
+      local exterior = readField(destCell, 'isExterior')
+      if type(exterior) == 'boolean' then builder:set('destExterior', exterior) end
+    end
   end
   if door.destPosition and type(door.destPosition) == 'function' then
     local dest = probe(door.destPosition, object)

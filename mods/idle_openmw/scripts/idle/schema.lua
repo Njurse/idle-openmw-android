@@ -209,6 +209,7 @@ local ACTOR_EXTRA = {
 local DOOR_EXTRA = {
   field('destCell', 'string', 'destination cell name, when it leads somewhere'),
   field('destPosition', 'position', 'destination position'),
+  field('destExterior', 'boolean', 'the destination cell is outdoors (a way OUT of a building)'),
   field('isTeleport', 'boolean', 'types.Door.isTeleport: a travel link rather than a walk-through'),
   field('locked', 'boolean', 'locked, when the engine will say (nil = unknown)'),
 }

@@ -135,6 +135,15 @@ describe('idle.aim', function()
       assert.is_true(why2:find('nearest teleport door') ~= nil)
     end)
 
+    it('prefers the teleport door that leads outdoors over a nearer one that leads to another room', function()
+      local chosen, why = aim.chooseExit({
+        door({ id = 'stairs', isTeleport = true, destExterior = false, distance = 40 }),
+        door({ id = 'front', isTeleport = true, destExterior = true, distance = 500 }),
+      })
+      assert.equals(chosen.id, 'front')
+      assert.is_true(why:find('outside') ~= nil)
+    end)
+
     it('falls back to an ordinary door, and says that is what it is', function()
       local chosen, why = aim.chooseExit({ door({ id = 'cabin', distance = 20 }) })
       assert.equals(chosen.id, 'cabin')
@@ -173,6 +182,18 @@ describe('idle.aim', function()
     it('activates only once in reach AND aimed', function()
       local decision = aim.step({ position = at(0, 10, 40) }, at(0, 0, 0), 128, { aimed = true })
       assert.equals(decision.step, 'activate')
+    end)
+
+    it('uses the door directly once the crosshair has refused to settle a few times', function()
+      local target = { position = at(0, 10, 40) }
+      local early = aim.step(target, at(0, 0, 0), 128, { aimed = false, aimFailures = aim.AIM_GIVE_UP - 1 })
+      assert.equals(early.step, 'aim')
+      local late = aim.step(target, at(0, 0, 0), 128, { aimed = false, aimFailures = aim.AIM_GIVE_UP })
+      assert.equals(late.step, 'activate')
+      assert.is_true(late.direct)
+      -- and it never skips the WALK: out of reach is still out of reach
+      local far = aim.step({ position = at(0, 900, 0) }, at(0, 0, 0), 128, { aimFailures = 99 })
+      assert.equals(far.step, 'move')
     end)
 
     it('says why when it cannot decide', function()
