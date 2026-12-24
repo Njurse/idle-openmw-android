@@ -74,4 +74,50 @@ function M.apply(state, goal, row, ranked, now, cfg)
   return goal, row
 end
 
+-- ---------------------------------------------------------------------------
+-- talk is not for a fight, and not for twice in a row
+-- ---------------------------------------------------------------------------
+
+M.TALK_COOLDOWN = 90     -- sim seconds before a closed dialogue may be reopened
+M.COMBAT_HOLD = 8        -- sim seconds a hit keeps the character "in combat"
+M.TALK_THREAT_RANGE = 600
+
+--- Feed each tick: remembers when health dropped (taking damage = in combat).
+--- @param state table from M.new()
+--- @param healthFraction number|nil
+--- @param now number
+function M.observeDamage(state, healthFraction, now)
+  if type(healthFraction) ~= 'number' then return end
+  if state.lastHealth and healthFraction < state.lastHealth - 1e-6 then
+    state.combatUntil = now + M.COMBAT_HOLD
+  end
+  state.lastHealth = healthFraction
+end
+
+--- A dialogue was closed (by us or by the player): do not reopen one at once.
+function M.noteTalkDone(state, now) state.talkCooldownUntil = now + M.TALK_COOLDOWN end
+
+--- Replace `talk` with the best goal that can act when we are in combat or just closed a dialogue.
+--- @return string|nil goal, table|nil row
+function M.guardTalk(state, goal, row, ranked, world, now)
+  if goal ~= 'talk' then return goal, row end
+  local enemy = world and world.nearest and world.nearest.enemy
+  local threatened = enemy and (enemy.distance or math.huge) < M.TALK_THREAT_RANGE
+  local inCombat = threatened or now < (state.combatUntil or 0)
+  local cooling = now < (state.talkCooldownUntil or 0)
+  if not (inCombat or cooling) then return goal, row end
+  -- fight first if it is viable, otherwise the best non-passive row
+  local fight = viable(ranked, 'fight')
+  if inCombat and fight then return 'fight', fight end
+  for _, r in ipairs(ranked or {}) do
+    if r.id ~= 'talk' and r.id ~= 'idle' and (r.need or 0) > 0 and (r.score or 0) > 0 then
+      return r.id, r
+    end
+  end
+  for _, r in ipairs(ranked or {}) do
+    if r.id == 'idle' then return 'idle', r end
+  end
+  return goal, row
+end
+
 return M

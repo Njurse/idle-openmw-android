@@ -462,6 +462,12 @@ function Director:_watchQuests(quests)
   end
 end
 
+--- A dialogue window was closed: the talk goal rests for a while (scripts/idle/goalCommit.lua).
+function Director:noteTalkDone()
+  self.commit = self.commit or goalCommit.new()
+  goalCommit.noteTalkDone(self.commit, self.time)
+end
+
 --- Tell the player when the character walks into a town (settlement.arrived: not for moving between
 --- the street and a shop inside it). The first snapshot only sets the baseline.
 function Director:_watchSettlement(cell)
@@ -535,6 +541,9 @@ function Director:tick(dt, snapshot)
   self.commit = self.commit or goalCommit.new()
   natural, naturalRow = goalCommit.preferFight(natural, naturalRow, ranked, world)
   natural, naturalRow = goalCommit.apply(self.commit, natural, naturalRow, ranked, self.time, self.cfg)
+  -- no small talk in a fight, and no reopening a dialogue that was just closed
+  goalCommit.observeDamage(self.commit, view.healthFraction, self.time)
+  natural, naturalRow = goalCommit.guardTalk(self.commit, natural, naturalRow, ranked, world, self.time)
 
   -- Where are we in the game's life? During character creation, the main menu or
   -- a load screen the director must not touch the character at all: emitting

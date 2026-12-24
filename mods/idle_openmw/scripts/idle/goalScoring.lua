@@ -99,7 +99,15 @@ M.GOALS = {
       if near and (near.distance or math.huge) < 800 then o = math.max(o, 0.8) end
       return o
     end,
-    risk = function(_, world) return danger(world) end,
+    -- Within the stance's engage threshold the fight is ALREADY judged fine (see `need`), so the
+    -- danger must not be charged a second time: measured live, a kwama forager at danger 0.15 cost
+    -- 0.15 * RISK_SCALE = 0.30 against a raw score of 0.20, so fight went negative and the
+    -- character never engaged anything that was within the threshold it was meant to engage.
+    risk = function(_, world, cfg)
+      local d = danger(world)
+      if cfg and cfg.thresholds and d <= cfg.thresholds.dangerEngage then return 0 end
+      return d
+    end,
     reason = function(_, world) return ('%d hostiles, danger %.2f'):format(math.floor(enemies(world)), danger(world)) end,
   },
   {

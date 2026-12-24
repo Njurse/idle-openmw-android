@@ -135,6 +135,8 @@ function M.parseCommand(text)
   if verb == 'roam' then return { verb = 'roam', text = rest } end
   if verb == 'economy' then return { verb = 'economy', text = rest } end
   if verb == 'nav' then return { verb = 'nav', text = rest } end
+  if verb == 'tap' then return { verb = 'tap', text = rest } end
+  if verb == 'scores' then return { verb = 'scores', text = rest } end
   if verb == 'walk' then return { verb = 'walk', text = rest } end
   if verb == 'probe' then return { verb = 'probe', text = rest } end
   if verb == 'stop' then return { verb = 'stop' } end

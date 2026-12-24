@@ -63,4 +63,12 @@ function M.roam(cfg, text)
   return 'roam ' .. op
 end
 
+--- tap NX NY -> nx, ny (both 0..1), or nil
+function M.parseTap(text)
+  local a, b = (text or ''):match('^%s*(%-?[%d%.]+)%s+(%-?[%d%.]+)')
+  local nx, ny = tonumber(a), tonumber(b)
+  if not nx or not ny or nx < 0 or nx > 1 or ny < 0 or ny > 1 then return nil end
+  return nx, ny
+end
+
 return M

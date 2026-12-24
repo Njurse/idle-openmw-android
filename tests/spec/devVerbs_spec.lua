@@ -69,3 +69,26 @@ describe('idle.devVerbs', function()
     end
   end)
 end)
+
+describe('dev verb: tap', function()
+  local devVerbs = require('scripts.idle.devVerbs')
+  local uiReport = require('scripts.idle.uiReport')
+
+  it('parses normalised screen coordinates', function()
+    local nx, ny = devVerbs.parseTap('0.5 0.25')
+    assert.equals(0.5, nx)
+    assert.equals(0.25, ny)
+  end)
+
+  it('rejects missing, out-of-range and non-numeric input', function()
+    assert.is_nil((devVerbs.parseTap('')))
+    assert.is_nil((devVerbs.parseTap('0.5')))
+    assert.is_nil((devVerbs.parseTap('1.5 0.2')))
+    assert.is_nil((devVerbs.parseTap('a b')))
+    assert.is_nil((devVerbs.parseTap(nil)))
+  end)
+
+  it('is a known command word', function()
+    assert.equals('tap', uiReport.parseCommand('tap 0.5 0.5').verb)
+  end)
+end)

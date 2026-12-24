@@ -81,3 +81,74 @@ describe('idle.goalCommit', function()
     end)
   end)
 end)
+
+describe('fight scoring near a hostile', function()
+  local goalScoring = require('scripts.idle.goalScoring')
+  local statCrunch = require('scripts.idle.statCrunch')
+  local classes = require('tests.fixtures.classes')
+  local states = require('tests.fixtures.states')
+  local cfg = require('scripts.idle.config').new()
+
+  local function rank(danger, distance)
+    local view = statCrunch.compute(states.warrior({}), classes.warrior)
+    local world = { opportunities = {}, enemies = 18, danger = danger,
+      nearest = { enemy = { distance = distance } } }
+    return goalScoring.rank(view, nil, world, cfg)
+  end
+  local function row(rows, id)
+    for _, r in ipairs(rows) do if r.id == id then return r end end
+  end
+
+  it('is not charged for danger below the engage threshold (it used to go negative)', function()
+    local rows = rank(cfg.thresholds.dangerEngage - 0.05, 60)
+    assert.is_true(row(rows, 'fight').score > 0, 'score ' .. row(rows, 'fight').score)
+    assert.is_true(row(rows, 'fight').score > row(rows, 'talk').score)
+  end)
+
+  it('is still penalised above the threshold, so a real danger is not engaged', function()
+    local low = row(rank(cfg.thresholds.dangerEngage - 0.05, 60), 'fight').score
+    local high = row(rank(cfg.thresholds.dangerEngage + 0.3, 60), 'fight').score
+    assert.is_true(high < low)
+  end)
+end)
+
+describe('goalCommit.guardTalk', function()
+  local goalCommit = require('scripts.idle.goalCommit')
+  local ranked = {
+    { id = 'talk', need = 0.5, score = 0.02 },
+    { id = 'fight', need = 1, score = 0.01 },
+    { id = 'explore', need = 0.4, score = 0.005 },
+    { id = 'idle', need = 0.05, score = 0.003 },
+  }
+  local calm = { nearest = {} }
+  local hostile = { nearest = { enemy = { distance = 200 } } }
+  local function talk(state, world, now) return (goalCommit.guardTalk(state, 'talk', {}, ranked, world, now)) end
+
+  it('lets talk through when nothing is wrong', function()
+    assert.equals('talk', talk(goalCommit.new(), calm, 0))
+  end)
+
+  it('swaps talk for fight with a hostile in reach', function()
+    assert.equals('fight', talk(goalCommit.new(), hostile, 0))
+  end)
+
+  it('swaps talk away while taking damage, then lets it back', function()
+    local s = goalCommit.new()
+    goalCommit.observeDamage(s, 1.0, 0)
+    goalCommit.observeDamage(s, 0.8, 1)
+    assert.equals('fight', talk(s, calm, 2))
+    assert.equals('talk', talk(s, calm, 1 + goalCommit.COMBAT_HOLD + 1))
+  end)
+
+  it('does not reopen a dialogue during the cooldown, picking something that can act', function()
+    local s = goalCommit.new()
+    goalCommit.noteTalkDone(s, 10)
+    local noFight = { ranked[1], ranked[3], ranked[4] }
+    assert.equals('explore', (goalCommit.guardTalk(s, 'talk', {}, noFight, calm, 20)))
+    assert.equals('talk', talk(s, calm, 10 + goalCommit.TALK_COOLDOWN + 1))
+  end)
+
+  it('leaves other goals alone', function()
+    assert.equals('rest', (goalCommit.guardTalk(goalCommit.new(), 'rest', {}, ranked, hostile, 0)))
+  end)
+end)

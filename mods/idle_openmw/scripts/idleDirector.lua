@@ -713,6 +713,32 @@ local function pollDevCommand()
     else
       print('idle-openmw: nav port MISSING')
     end
+  elseif command.verb == 'tap' then
+    -- `tap NX NY` (0..1 screen coords): the same pick + tapMove + walk the HUD's tap layer uses,
+    -- without needing a mouse (desktop OpenMW only delivers clicks to Lua while a cursor is up)
+    local nx, ny = devVerbs.parseTap(command.text)
+    if not nx then
+      print('idle-openmw: tap needs "NX NY" between 0 and 1')
+      state.lastDevCommand = nil
+      return
+    end
+    local acted = state.actions and state.actions.walk_to({ x = nx, y = ny, normalized = true })
+    print('idle-openmw: tap verb -> ' .. tostring(acted))
+  elseif command.verb == 'scores' then
+    -- the director's ranked rows with their parts, and the world fields they were scored from
+    local d = state.director
+    for i, row in ipairs(d and d.ranked or {}) do
+      if i > 16 then break end
+      print(('idle-openmw: scores %s score=%.3f need=%.2f opp=%.2f risk=%.2f apt=%.2f bias=%.2f'):format(
+        tostring(row.id), row.score or 0, row.need or 0, row.opportunity or 0, row.risk or 0,
+        row.aptitude or 0, row.bias or 0))
+    end
+    local world = state.snapshot and state.snapshot.world or {}
+    local e = world.nearest and world.nearest.enemy
+    print(('idle-openmw: scores world enemies=%s danger=%s nearestEnemy=%s dist=%s hp=%s'):format(
+      tostring(world.enemies), tostring(world.danger), tostring(e and e.name),
+      tostring(e and e.distance), tostring(state.snapshot and state.snapshot.player
+        and state.snapshot.player.health and state.snapshot.player.health.current)))
   elseif command.verb == 'walk' then
     -- `walk X Y [Z]`: order one walk, to test the executor (retry, replace, give up) by hand.
     -- The next director tick submits its own plan and replaces it, which is the point.
@@ -1721,6 +1747,7 @@ local function update(dt)
           { auto = not (state.director and state.director:isManual()) }) == 'close' then
         print('idle-openmw: closing a Dialogue window that stayed open')
         uiClose({ mode = 'Dialogue' })
+        if state.director then state.director:noteTalkDone() end
       end
       local paused = engine.isWorldPaused()
       local state_ = uiStateMod.blocking(paused, modes or {})
@@ -1868,6 +1895,7 @@ local function openWindow(mode, window)
 end
 
 local ACTIONS = {}
+state.actions = ACTIONS   -- the dev channel's `tap` verb drives the same walk_to path
 
 function ACTIONS.cycle_mode()
   state.director:nextMode()
@@ -1898,7 +1926,7 @@ function ACTIONS.walk_to(payload)
   -- normalize against the screen size (mouse events give absolute pixels)
   local nx, ny = payload.x, payload.y
   local ui = engine.ui()
-  if ui and type(ui.screenSize) == 'function' then
+  if not payload.normalized and ui and type(ui.screenSize) == 'function' then
     local ok, size = pcall(ui.screenSize)
     -- Vector2 is userdata on 0.51+, so `type(size) == 'table'` was always false and the tap
     -- point reached the raycast as raw pixels instead of 0..1
