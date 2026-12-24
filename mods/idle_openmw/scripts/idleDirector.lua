@@ -1861,6 +1861,7 @@ local function panel()
     topics = fromDirector.topics,
     log = fromDirector.log,
     feed = state.feed and state.feed:recent(6) or {},
+    pinnedSlots = fromDirector.pinnedSlots,
     player = fromEngine.player,
     inventory = fromEngine.inventory,
     journal = fromEngine.journal,
@@ -1990,6 +1991,17 @@ function ACTIONS.select() return true end -- selection is UI-local
 function ACTIONS.equip(payload)
   if not (payload and payload.id) then return false end
   return state.executor:equip(payload.id)
+end
+
+function ACTIONS.unequip(payload)
+  if not (payload and payload.slot) then return false end
+  return state.executor:unequip(payload.slot)
+end
+
+--- Hand a slot the player dressed by hand back to the automatic gear picker.
+function ACTIONS.unpin(payload)
+  if not (payload and payload.slot) then return false end
+  return state.director:unpinSlot(payload.slot)
 end
 
 function ACTIONS.sell(payload)

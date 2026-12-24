@@ -98,6 +98,11 @@ final class Glyphs {
                 p.moveTo(0.3f, -0.6f); p.lineTo(0.3f, 0.8f);
                 break;
             default:
+                Path item = ItemGlyphs.path(id);
+                if (item != null) {
+                    p = item;
+                    break;
+                }
                 p.moveTo(0f, -0.8f); p.lineTo(0.8f, 0f); p.lineTo(0f, 0.8f);
                 p.lineTo(-0.8f, 0f); p.close();
                 break;

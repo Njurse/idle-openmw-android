@@ -141,6 +141,26 @@ describe('runtime.idleDirector', function()
     end)
   end)
 
+  it('keeps what the app took off, and hands the slot back when asked', function()
+    withScript({
+      inventory = { { id = 'cuirass', count = 1, value = 300, weight = 40, class = 'Armor', recordType = 1 } },
+    }, function(env, handlers)
+      tick(handlers, 1)
+      assert.is_true(handlers.interface.act('equip', { id = 'cuirass' }))
+      tick(handlers, 3)
+      assert.is_true(handlers.interface.act('unequip', { slot = 'Cuirass' }))
+      tick(handlers, 3)
+      local pinned = handlers.interface.panel().pinnedSlots
+      assert.equals(1, #pinned)
+      assert.equals('Cuirass', pinned[1])
+
+      assert.is_true(handlers.interface.act('unpin', { slot = 'Cuirass' }))
+      assert.equals(0, #handlers.interface.panel().pinnedSlots)
+      -- nothing to hand back the second time: say so rather than pretend
+      assert.is_false(handlers.interface.act('unpin', { slot = 'Cuirass' }))
+    end)
+  end)
+
   it('forwards dialogue responses into the brain', function()
     withScript(SPEC, function(env, handlers)
       tick(handlers, 1)

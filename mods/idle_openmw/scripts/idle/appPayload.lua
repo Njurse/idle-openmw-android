@@ -16,11 +16,13 @@
 -- Pure: no engine, no I/O. The panel table is the same one the console renders (director panel()),
 -- so the two surfaces can never disagree about what the game is doing.
 
+local appInventory = require('scripts.idle.appInventory')
+
 local M = {}
 
 --- Bumped when the shape changes in a way the app must notice. The app is not required to check it,
 --- but the number is in every payload so a debugging session can say which side is stale.
-M.VERSION = 1
+M.VERSION = 2
 
 --- The app's buttons -> the mod's own verbs.
 ---
@@ -41,7 +43,13 @@ M.COMMANDS = {
   attack = 'attack',
   flee = 'flee',
   rest = 'rest',
+  -- the inventory tile is the app's own screen now; this id still opens the ENGINE's window for
+  -- a host (the desktop console) that has no native one
   inventory = 'launch',
+  -- outfit verbs (scripts/idle/appInventory.lua): the app's inventory screen
+  equip = 'equip',
+  unequip = 'unequip',
+  unpin = 'unpin',
   journal = 'launch',
   magic = 'launch',
   map = 'launch',
@@ -115,6 +123,9 @@ function M.project(panel)
     payload.player.encumbrance = { current = number(load.current), max = number(load.max) }
   end
 
+  -- What is carried and what is worn, for the app's own inventory screen.
+  payload.inventory = appInventory.project(panel.inventory, panel.pinnedSlots)
+
   -- The last log line, so the app has something to say about what just happened. Only the newest:
   -- the app's panel is a status surface, not the Log screen (docs/app-ui.md).
   local log = panel.log
@@ -167,6 +178,12 @@ function M.command(text_)
   local verb = M.COMMANDS[id]
   if not verb then
     return nil, 'unknown command: ' .. id
+  end
+
+  if appInventory.isVerb(id) then
+    local checked, why = appInventory.checkPayload(id, decoded.payload)
+    if not checked then return nil, why end
+    return { id = id, action = verb, payload = checked }
   end
 
   local window = M.WINDOWS[id]

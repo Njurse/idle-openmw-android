@@ -487,6 +487,15 @@ end
 --- not mistaken for the player's choice.
 function Director:noteAutoEquip(slot, id) gear.expect(self.gearPins, slot, id) end
 
+--- The app handed a slot back to the automatic picker. False when it was not pinned.
+function Director:unpinSlot(slot)
+  if not (self.gearPins.pinned and self.gearPins.pinned[slot]) then return false end
+  gear.unpin(self.gearPins, slot)
+  self.gearRetryAt = 0     -- the picker may look at this slot straight away
+  self:logLine(('Gear: %s is back with the automatic picker'):format(tostring(slot)), 'info')
+  return true
+end
+
 --- Things worth telling the player since the last call (the runtime decides how to show them).
 function Director:drainNotifications() return self.notifications:drain() end
 
@@ -746,6 +755,8 @@ function Director:panelData()
     dialogue = self.dialogueEvents,
     topics = self.memory:knownTopics(),
     log = self.log:recent(60),
+    -- slots the player dressed by hand, which the gear picker leaves alone
+    pinnedSlots = gear.serializePins(self.gearPins),
     -- Travel destinations offered by the nearest travel service, so the console
     -- can list them even though autonomous travel is off by default.
     travel = worldsense.destinationsOf(nearest and nearest.travel),

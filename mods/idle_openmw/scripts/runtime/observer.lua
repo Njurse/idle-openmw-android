@@ -149,6 +149,7 @@ function M.readInventory(env, actor)
         local resolved = equipment.resolve(object.type, record, env.types)
         out[#out + 1] = {
           id = id,
+          name = type(record and record.name) == 'string' and record.name or nil,
           count = num(object.count, 1),
           value = num(record and record.value, 0),
           weight = num(record and record.weight, 0),
@@ -571,6 +572,9 @@ function M.readPanel(env, opts)
     local ratio = economy.valuePerWeight(item)
     inventory[#inventory + 1] = {
       id = item.id,
+      name = item.name,
+      damage = item.damage,
+      armor = item.armor,
       count = item.count,
       value = item.value,
       weight = item.weight,

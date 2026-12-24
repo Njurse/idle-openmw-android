@@ -65,6 +65,10 @@ public final class Bridge {
         /** The engine's top UI mode (e.g. "ChargenName") and its kind ("chargen", "world", ...). */
         public String screen = "";
         public String screenKind = "world";
+        /** What is carried and worn (the inventory screen), and the carried weight against capacity. */
+        public InventoryModel inventory = InventoryModel.EMPTY;
+        public float carried;
+        public float capacity;
 
         /** True while the engine is asking a character-creation question. */
         public boolean inChargen() {
@@ -170,8 +174,18 @@ public final class Bridge {
                 state.goldAmount = gold;
                 state.level = level;
                 state.playerName = player.optString("name", "");
+                JSONObject load = player.optJSONObject("encumbrance");
+                if (load != null) {
+                    state.carried = (float) load.optDouble("current", 0);
+                    state.capacity = (float) load.optDouble("max", 0);
+                }
                 state.gold = (gold >= 0 ? "Gold " + gold : "Gold --")
                         + "   lvl " + (level >= 0 ? String.valueOf(level) : "--");
+            }
+
+            JSONObject inventory = root.optJSONObject("inventory");
+            if (inventory != null) {
+                state.inventory = new InventoryModel(inventory);
             }
 
             org.json.JSONArray feed = root.optJSONArray("feed");

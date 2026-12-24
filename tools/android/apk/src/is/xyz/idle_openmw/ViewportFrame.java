@@ -17,6 +17,7 @@ final class ViewportFrame extends FrameLayout {
     private final TextView placeholder;
     private final TextView banner;
     private final TextView chip;
+    private final View dim;
 
     ViewportFrame(Context context) {
         super(context);
@@ -50,6 +51,18 @@ final class ViewportFrame extends FrameLayout {
         int gap = HudKit.dp(context, 8);
         chipParams.setMargins(gap, gap, gap, gap);
         addView(chip, chipParams);
+
+        // Drawn last, so it sits over the game and the banner: a screen slid over the viewport (the
+        // inventory) dims the world instead of hiding it.
+        dim = new View(context);
+        dim.setBackgroundColor(Palette.withAlpha(Palette.EBONY_DEEP, 150));
+        dim.setVisibility(View.GONE);
+        addView(dim, new LayoutParams(HudKit.MATCH, HudKit.MATCH));
+    }
+
+    /** Dim the world while a screen is open over it. The dim also swallows touches meant for the game. */
+    void setDimmed(boolean value) {
+        dim.setVisibility(value ? View.VISIBLE : View.GONE);
     }
 
     void setGameView(View game) {

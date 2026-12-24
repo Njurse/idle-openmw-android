@@ -185,6 +185,15 @@ public class MainActivity extends SDLActivity {
         }
     }
 
+    /** Back closes the inventory screen when it is open; otherwise it is the engine's, as before. */
+    @Override
+    public void onBackPressed() {
+        if (shell != null && shell.handleBack()) {
+            return;
+        }
+        super.onBackPressed();
+    }
+
     /** The shell, for a later phase to bind model data into. */
     public AppUi.Shell shell() {
         return shell;

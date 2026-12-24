@@ -7,6 +7,8 @@ return {
   'tests.spec.activityLog_spec',
   'tests.spec.appPayload_spec',
   'tests.spec.feed_spec',
+  'tests.spec.appInventory_spec',
+  'tests.spec.outfit_spec',
   'tests.spec.aim_spec',
   'tests.spec.classPriorities_spec',
   'tests.spec.combat_spec',

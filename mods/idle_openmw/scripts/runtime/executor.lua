@@ -18,6 +18,7 @@ local util = require('scripts.idle.util')
 local rngMod = require('scripts.idle.rng')
 local pathfinder = require('scripts.idle.pathfinder')
 local equipment = require('scripts.idle.equipment')
+local outfit = require('scripts.runtime.outfit')
 local growth = require('scripts.runtime.growth')
 
 local M = {}
@@ -606,6 +607,16 @@ function Executor:ensureReadyToFight()
     return false, ('the engine would not raise fists (%s)'):format(tostring(err))
   end
   return false, 'nothing to draw: no weapon carried and no spell known'
+end
+
+--- Take what is worn in `slotName` off (the app's inventory screen). Not `byUs`: the director reads
+--- the emptied slot as the player's choice and pins it, so the picker does not dress it again.
+function Executor:unequip(slotName)
+  local ok, why = outfit.unequip(self.env, self:_player(), slotName)
+  if not ok then return false, why end
+  self.applied.equips = (self.applied.equips or 0) + 1
+  self:log(('Took off %s'):format(tostring(slotName)), 'info')
+  return true
 end
 
 --- `byUs` marks an equip the mod made on its own (drawing a weapon for a fight), so the director

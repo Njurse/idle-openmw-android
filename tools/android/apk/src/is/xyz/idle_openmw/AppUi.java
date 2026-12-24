@@ -99,6 +99,7 @@ public final class AppUi {
         private final OrderDock dock;
         private final ChargenStrip chargen;
         private final PortraitCard portrait;
+        private final InventoryPanel inventory;
         private final ActivityTicker ticker;
         private final DebugDrawer debug;
         private final Activity activity;
@@ -135,6 +136,30 @@ public final class AppUi {
             panel.setPadding(HudKit.dp(activity, 14), HudKit.dp(activity, 12),
                     HudKit.dp(activity, 14), HudKit.dp(activity, 10));
             frameRoot.addView(panel, HudKit.margins(
+                    HudKit.linear(HudKit.MATCH, 0, (1f - VIEWPORT_SHARE) * 100f), activity,
+                    8, 6, 8, 0));
+
+            // The inventory takes the orders panel's place (and size) while it is open.
+            inventory = new InventoryPanel(activity, new InventoryPanel.Host() {
+                @Override
+                public void send(String json) {
+                    if (Shell.this.sink != null) {
+                        Shell.this.sink.send(json);
+                    }
+                }
+
+                @Override
+                public void say(String line) {
+                    Shell.this.ticker.push(line);
+                }
+
+                @Override
+                public void close() {
+                    showInventory(false);
+                }
+            });
+            inventory.setVisibility(View.GONE);
+            frameRoot.addView(inventory, HudKit.margins(
                     HudKit.linear(HudKit.MATCH, 0, (1f - VIEWPORT_SHARE) * 100f), activity,
                     8, 6, 8, 0));
 
@@ -180,6 +205,11 @@ public final class AppUi {
 
         /** A command was tapped: tell the engine (if there is one) and say so on screen. */
         private void onCommandTap(String id, String label) {
+            // The inventory is the app's own screen: nothing to ask the engine, so no command goes out.
+            if ("inventory".equals(id)) {
+                showInventory(true);
+                return;
+            }
             // JSON by hand: one fixed token, no user text, so an org.json object is not worth it.
             String json = "{\"command\":\"" + id + "\"}";
             if (sink != null) {
@@ -188,6 +218,30 @@ public final class AppUi {
             // Always visible, engine or not: a button that does nothing visible would be
             // indistinguishable from a broken one, and the preview has no engine.
             ticker.push("Order given: " + label);
+        }
+
+        /** Slide the inventory over the order panel (and dim the game), or put the orders back. */
+        public void showInventory(boolean open) {
+            if (open == (inventory.getVisibility() == View.VISIBLE)) {
+                return;
+            }
+            panel.setVisibility(open ? View.GONE : View.VISIBLE);
+            inventory.setVisibility(open ? View.VISIBLE : View.GONE);
+            viewport.setDimmed(open);
+            if (open) {
+                inventory.setAlpha(0f);
+                inventory.setTranslationY(HudKit.dp(activity, 28));
+                inventory.animate().alpha(1f).translationY(0f).setDuration(200).start();
+            }
+        }
+
+        /** The back button: closes the inventory when it is open. True when it handled the press. */
+        public boolean handleBack() {
+            if (inventory.getVisibility() == View.VISIBLE) {
+                showInventory(false);
+                return true;
+            }
+            return false;
         }
 
         /** Put the game (or its stand-in) into the viewport, replacing anything already there. */
@@ -261,6 +315,7 @@ public final class AppUi {
             }
             viewport.setCaption(state.caption);
             viewport.setMode(state.mode);
+            inventory.setModel(state.inventory, state.carried, state.capacity, state.goldAmount);
             statStrip.setPools(state.health, state.magicka, state.fatigue);
             statStrip.setPurse(
                     state.goldAmount >= 0

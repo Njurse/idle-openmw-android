@@ -25,6 +25,7 @@ import android.os.Bundle;
 public class AppActivity extends Activity {
 
     private AppUi.Shell shell;
+    private final PreviewEngine preview = new PreviewEngine();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -36,6 +37,12 @@ public class AppActivity extends Activity {
                 // No engine in this build: the order is real (it is what WOULD go over the bridge), it
                 // just has nowhere to go. Logging it keeps the tap path honest rather than silent.
                 android.util.Log.i("IdleOpenMW", "command (no engine attached): " + json);
+                // The outfit orders DO something here: the preview engine applies them and reports
+                // back, so the inventory screen can be used (and photographed) without an engine.
+                String next = preview.handle(json);
+                if (next != null) {
+                    Bridge.deliver(next, false);
+                }
             }
         });
         shell.setPlaceholder("Game view\n\n(this build carries no engine)");
@@ -56,7 +63,15 @@ public class AppActivity extends Activity {
                 shell.applyState(state);
             }
         });
-        Bridge.deliver(Bridge.FIXTURE, false);
+        Bridge.deliver(preview.report(), false);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (shell != null && shell.handleBack()) {
+            return;
+        }
+        super.onBackPressed();
     }
 
     /** The shell, so a driver (adb, an instrumentation test) can push values into it. */
