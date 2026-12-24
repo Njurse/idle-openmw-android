@@ -1,5 +1,8 @@
 # The console's look: Morrowind colours (and the font question)
 
+> **Note:** `portraitUI.lua`/`uiLayout.lua` and `tools/preview_console.py` were removed; the theme now colours `scripts/debugOverlay.lua`.
+
+
 Two different things get called "the UI's appearance": the **font** and the
 **colours**. They have different answers.
 

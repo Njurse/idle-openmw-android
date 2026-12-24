@@ -68,6 +68,13 @@ public final class Palette {
     /** Ink on vellum -- text drawn straight onto the papyrus rather than onto a dark panel. */
     public static final int INK = argb(72, 51, 22);
 
+    /** Deepest panel tone, for gradients and the inside of inset wells. */
+    public static final int EBONY_DEEP = argb(14, 11, 7);
+    /** Dimmed trim for inner hairlines, so the outer gold carries the frame. */
+    public static final int GOLD_DIM = argb(128, 96, 42);
+    /** The caution tone between full health and critical (wounded portrait, warnings). */
+    public static final int AMBER = argb(222, 150, 44);
+
     /** Alpha-blended ARGB. */
     public static int argb(int r, int g, int b) {
         return Color.argb(255, r, g, b);

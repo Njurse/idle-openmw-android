@@ -39,6 +39,14 @@ public final class Bridge {
         public String reason = "no state has arrived yet";
         public String caption = "";
         public String gold = "Gold --   lvl --";
+        /** Parsed purse values; -1 when the engine did not say. */
+        public int goldAmount = -1;
+        public int level = -1;
+        /** The control mode ("auto", "manual", ...) and the character's name, when reported. */
+        public String mode = "";
+        public String playerName = "";
+        /** The newest activity-log line, so the HUD can show what just happened. */
+        public String lastLog = "";
         public float health;
         public float magicka;
         public float fatigue;
@@ -77,7 +85,8 @@ public final class Bridge {
             + "\"mode\":\"auto\","
             + "\"phase\":\"world\","
             + "\"cell\":\"Seyda Neen, Arrille's Tradehouse\","
-            + "\"player\":{\"gold\":1240,\"level\":5,\"encumbrance\":{\"current\":35,\"max\":90}},"
+            + "\"lastLog\":{\"time\":312.4,\"message\":\"Spotted a mudcrab near the dock\"},"
+            + "\"player\":{\"name\":\"Dralas\",\"gold\":1240,\"level\":5,\"encumbrance\":{\"current\":35,\"max\":90}},"
             + "\"status\":{\"healthFraction\":0.84,\"magickaFraction\":0.61,\"fatigueFraction\":0.72}"
             + "}";
 
@@ -138,6 +147,7 @@ public final class Bridge {
             state.goal = root.optString("goal", state.goal);
             state.reason = root.optString("goalReason", root.optString("reason", ""));
             state.caption = root.optString("cell", "");
+            state.mode = root.optString("mode", "");
             state.phase = root.optString("phase", state.phase);
             state.phaseLabel = root.optString("phaseLabel", "");
             state.screen = root.optString("screen", "");
@@ -147,8 +157,16 @@ public final class Bridge {
             if (player != null) {
                 int gold = player.optInt("gold", -1);
                 int level = player.optInt("level", -1);
+                state.goldAmount = gold;
+                state.level = level;
+                state.playerName = player.optString("name", "");
                 state.gold = (gold >= 0 ? "Gold " + gold : "Gold --")
                         + "   lvl " + (level >= 0 ? String.valueOf(level) : "--");
+            }
+
+            JSONObject last = root.optJSONObject("lastLog");
+            if (last != null) {
+                state.lastLog = last.optString("message", "");
             }
 
             JSONObject status = root.optJSONObject("status");

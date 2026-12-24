@@ -46,7 +46,7 @@ local registryMod = require('scripts.idle.registry')
 local util = require('scripts.idle.util')
 local aimMod = require('scripts.idle.aim')
 local interactMod = require('scripts.runtime.interact')
-local uiLayoutMod = require('scripts.idle.uiLayout')
+local debugLayoutMod = require('scripts.idle.debugLayout')
 
 local self = engine.self()
 
@@ -591,7 +591,7 @@ local function gatherUiReport()
       if data.screen then screen = data.screen end
       local cfg = {}
       if state.director and state.director.cfg then cfg = state.director.cfg.ui or {} end
-      local okBase, computed = pcall(uiLayoutMod.compute, screen, cfg)
+      local okBase, computed = pcall(debugLayoutMod.compute, screen, cfg)
       if okBase then base = computed end
     end
     if base then

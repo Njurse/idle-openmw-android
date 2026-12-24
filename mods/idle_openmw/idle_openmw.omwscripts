@@ -13,5 +13,5 @@
 
 PLAYER: scripts/idleDirector.lua
 PLAYER: scripts/androidBridge.lua
-PLAYER: scripts/portraitUI.lua
+PLAYER: scripts/debugOverlay.lua
 GLOBAL: scripts/idleWarden.lua

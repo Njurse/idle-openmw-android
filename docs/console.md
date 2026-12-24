@@ -1,5 +1,8 @@
 # The phone console
 
+> **Note:** the in-game console (`portraitUI.lua`, `uiLayout.lua`) was replaced by the small `scripts/debugOverlay.lua` card (`idle/debugHud.lua`, `idle/debugLayout.lua`). The real HUD is the Android app. The text below is historical.
+
+
 A bottom-half overlay drawn with `ui.create`, so the game stays playable by hand.
 Geometry is `scripts/idle/uiLayout.lua`, rows and text are
 `scripts/idle/uiModel.lua`, colours are `scripts/idle/theme.lua` — all pure and

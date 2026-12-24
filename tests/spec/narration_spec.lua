@@ -13,7 +13,7 @@
 -- tools/dev/check_ascii.py enforces that rule for .lua sources.
 describe('idle.narration', function()
   local narration = require('scripts.idle.narration')
-  local uiLayout = require('scripts.idle.uiLayout')
+  local uiLayout = require('scripts.idle.debugLayout')
 
   local ELLIPSIS = string.char(226, 128, 166)      -- U+2026, three bytes in UTF-8
   local E_ACUTE = string.char(195, 169)            -- U+00E9, two bytes in UTF-8
@@ -146,7 +146,7 @@ describe('idle.narration', function()
       return uiLayout.compute({ x = width, y = height }, { textScale = 1 })
     end
 
-    it('exists, is centred, and sits above the command bar', function()
+    it('exists, is centred, and sits below the debug card', function()
       local layout = base(1080, 2340)
       local rect = layout.narration
       assert.is_not_nil(rect)
@@ -154,15 +154,15 @@ describe('idle.narration', function()
       local rightGap = 1080 - (rect.x + rect.width)
       assert.is_true(math.abs(leftGap - rightGap) <= 2,
         ('not centred: %d vs %d'):format(leftGap, rightGap))
-      assert.is_true(rect.y + rect.height <= layout.bar.y,
-        'narration overlaps the command bar')
+      assert.is_true(rect.y >= layout.card.y + layout.card.height,
+        'narration overlaps the debug card')
     end)
 
     it('fits on a landscape desktop screen too', function()
       local layout = base(1600, 900)
       local rect = layout.narration
       assert.is_true(rect.x >= 0 and rect.x + rect.width <= 1600)
-      assert.is_true(rect.y > 0 and rect.y + rect.height <= layout.bar.y)
+      assert.is_true(rect.y > 0 and rect.y + rect.height <= 900)
     end)
 
     it('is wide enough for a real sentence on a small screen', function()
