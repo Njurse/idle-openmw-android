@@ -329,7 +329,15 @@ function M.scanWorld(env, opts, player)
 
   local descriptors = {}
   for _, object in ipairs((env.nearby and env.nearby.actors) or {}) do
-    descriptors[#descriptors + 1] = describeActor(env, object, cfg)
+    -- A corpse is not an enemy: measured live, the character kept "fighting" a kwama at 0 health,
+    -- circling and swinging at it, because it stayed the nearest hostile for as long as it lay there.
+    local isDead = env.types and env.types.Actor and env.types.Actor.isDead
+    local dead = false
+    if type(isDead) == 'function' then
+      local ok, value = pcall(isDead, object)
+      dead = ok and value == true
+    end
+    if not dead then descriptors[#descriptors + 1] = describeActor(env, object, cfg) end
   end
 
   -- escape hatch 1: an explicit hostility verdict wins over the heuristic

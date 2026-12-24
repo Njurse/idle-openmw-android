@@ -141,6 +141,22 @@ describe('runtime.openmw adapter', function()
       end)
     end)
 
+    it('does not count a corpse as an enemy', function()
+      withEnv({
+        position = { x = 0, y = 0, z = 0 },
+        actors = {
+          { recordId = 'rat', position = { x = 50, y = 0, z = 0 }, level = 2, creature = true },
+          { recordId = 'mudcrab', position = { x = 90, y = 0, z = 0 }, level = 1, creature = true },
+        },
+      }, function(env)
+        env.types.Actor.isDead = function(object) return object.recordId == 'rat' end
+        local player = observer.readPlayer(env, {})
+        local world = observer.scanWorld(env, { cfg = cfg, capability = {} }, player)
+        assert.equals(1, world.enemies)
+        assert.equals('mudcrab', world.nearest.enemy.name)
+      end)
+    end)
+
     it('treats creatures as enemies and records their level', function()
       withEnv({
         position = { x = 0, y = 0, z = 0 },
