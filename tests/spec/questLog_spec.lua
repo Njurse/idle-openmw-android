@@ -1,0 +1,125 @@
+describe('idle.questLog', function()
+  local questLog = require('scripts.idle.questLog')
+  local classes = require('tests.fixtures.classes')
+  local states = require('tests.fixtures.states')
+  local directorMod = require('scripts.idle.director')
+  local goalScoring = require('scripts.idle.goalScoring')
+  local mocks = require('tests.mocks.openmw')
+  local observer = require('scripts.runtime.observer')
+
+  local function q(id, stage, finished) return { id = id, stage = stage, started = true, finished = finished or false } end
+
+  it('treats the first snapshot as a baseline, not a burst of new quests', function()
+    local log = questLog.new()
+    assert.equals(#questLog.observe(log, { q('a', 10), q('b', 20) }, 0), 0)
+  end)
+
+  it('reports started, advanced and finished quests in a stable order', function()
+    local log = questLog.new()
+    questLog.observe(log, { q('a', 10), q('b', 20) }, 0)
+    local events = questLog.observe(log, { q('a', 30), q('c', 5) }, 10)
+    assert.equals(#events, 3)
+    assert.equals(events[1].kind, 'advanced')
+    assert.equals(events[1].from, 10)
+    assert.equals(events[1].to, 30)
+    assert.equals(events[2].kind, 'finished')
+    assert.equals(events[2].id, 'b')
+    assert.equals(events[3].kind, 'started')
+  end)
+
+  it('does not call an empty read a mass finish', function()
+    local log = questLog.new()
+    questLog.observe(log, { q('a', 10) }, 0)
+    assert.equals(#questLog.observe(log, {}, 5), 0)
+  end)
+
+  it('fades momentum after a quest moves', function()
+    local log = questLog.new()
+    questLog.observe(log, { q('a', 10) }, 0)
+    questLog.observe(log, { q('a', 20) }, 100)
+    expect(questLog.momentum(log, 100)):toBeCloseTo(1, 1e-9)
+    expect(questLog.momentum(log, 250)):toBeCloseTo(0.5, 1e-9)
+    assert.equals(questLog.momentum(log, 100 + questLog.MOMENTUM_SECONDS), 0)
+  end)
+
+  it('reports a stalled story once, then again only after it moves', function()
+    local log = questLog.new()
+    questLog.observe(log, { q('a', 10) }, 0)
+    assert.is_nil(questLog.checkStalled(log, 100))
+    local stuck = questLog.checkStalled(log, questLog.STALL_SECONDS + 1)
+    assert.equals(stuck.id, 'a')
+    assert.is_nil(questLog.checkStalled(log, questLog.STALL_SECONDS + 50))
+    questLog.observe(log, { q('a', 20) }, 5000)
+    assert.is_nil(questLog.checkStalled(log, 5001))
+    assert.equals(questLog.checkStalled(log, 5000 + questLog.STALL_SECONDS + 1).stage, 20)
+  end)
+
+  it('survives save and load without inventing events', function()
+    local log = questLog.new()
+    questLog.observe(log, { q('a', 10) }, 0)
+    local restored = questLog.load(questLog.new(), questLog.serialize(log))
+    assert.equals(#questLog.observe(restored, { q('a', 10) }, 0), 0)
+    assert.equals(#questLog.observe(restored, { q('a', 15) }, 1), 1)
+  end)
+
+  it('raises the quest goal need while the story has momentum', function()
+    local cfg = require('scripts.idle.config').new()
+    local world = { opportunities = { quest = 1 }, nearest = {}, entities = {} }
+    local function need(momentum)
+      local rows = goalScoring.rank({ questMomentum = momentum, capability = {}, level = 1,
+        healthFraction = 1, magickaFraction = 1, fatigueFraction = 1, encumbranceFraction = 0, gold = 0 },
+        {}, world, cfg)
+      for _, row in ipairs(rows) do if row.id == 'quest' then return row.need end end
+    end
+    expect(need(0)):toBeCloseTo(0.8, 1e-9)
+    expect(need(1)):toBeCloseTo(1.0, 1e-9)
+  end)
+
+  describe('director', function()
+    local function snap(quests)
+      local p = states.warrior()
+      p.quests = quests
+      return { player = p, world = { opportunities = {}, nearest = {}, entities = {} } }
+    end
+
+    it('logs and notifies when a quest advances', function()
+      local d = directorMod.new({ classDef = classes.warrior })
+      d:tick(1, snap({ q('a1_1', 10) }))
+      d:tick(1, snap({ q('a1_1', 20) }))
+      local notes = d:drainNotifications()
+      assert.equals(#notes, 1)
+      assert.is_true(notes[1].title:find('a1_1', 1, true) ~= nil)
+      assert.equals(#d:drainNotifications(), 0)
+    end)
+
+    it('tells the player once when the story stalls', function()
+      local d = directorMod.new({ classDef = classes.warrior })
+      d:tick(1, snap({ q('a1_1', 10) }))
+      d:tick(questLog.STALL_SECONDS + 5, snap({ q('a1_1', 10) }))
+      d:tick(10, snap({ q('a1_1', 10) }))
+      local notes = d:drainNotifications()
+      assert.equals(#notes, 1)
+      assert.equals(notes[1].priority, 2)
+    end)
+
+    it('persists quest stages across a save', function()
+      local d = directorMod.new({ classDef = classes.warrior })
+      d:tick(1, snap({ q('a1_1', 10) }))
+      local d2 = directorMod.new({ classDef = classes.warrior })
+      d2:load(d:serialize(0))
+      d2:tick(1, snap({ q('a1_1', 10) }))
+      assert.equals(#d2:drainNotifications(), 0)
+    end)
+  end)
+
+  it('reads quests into the player snapshot', function()
+    local env = mocks.install({ quests = { a = { id = 'a', stage = 30, started = true, finished = false } } })
+    local ok, err = pcall(function()
+      local player = observer.build(env, {}).player
+      assert.equals(player.quests[1].id, 'a')
+      assert.equals(player.quests[1].stage, 30)
+    end)
+    mocks.uninstall()
+    if not ok then error(err, 0) end
+  end)
+end)
