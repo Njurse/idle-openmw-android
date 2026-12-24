@@ -39,6 +39,7 @@ local isoFollow = require('scripts.idle.isoFollow')
 local tapMove = require('scripts.idle.tapMove')
 local capabilitiesMod = require('scripts.runtime.capabilities')
 local narrationMod = require('scripts.idle.narration')
+local feedMod = require('scripts.idle.feed')
 local uiStateMod = require('scripts.idle.uiState')
 local uiReportMod = require('scripts.idle.uiReport')
 local bridgeMod = require('scripts.idle.bridge')
@@ -302,21 +303,6 @@ end
 
 --- Ensure the brain exists. Called from onUpdate only: it touches `openmw.nearby`
 --- and `openmw.types`, which are unsafe in onLoad (docs/openmw-lua-api.md §7).
---- The operator's narration line, from `narration.txt` in the data folder (nil when
---- absent). Re-read at most every couple of seconds: it is a file, not a hot path.
-local function operatorNarration()
-  -- Re-read about twice a second. Counted in FRAMES rather than seconds: this is called
-  -- from the UI (which has no dt), and the only clock available is the sandboxed one.
-  local frame = state.frameCount or 0
-  if state.narrationReadFrame and (frame - state.narrationReadFrame) < 30 then
-    return state.narrationText
-  end
-  state.narrationReadFrame = frame
-  local ok, text = pcall(engine.readTextFile, 'narration.txt')
-  state.narrationText = ok and text or nil
-  return state.narrationText
-end
-
 --- Everything we can know about the UI and our own drawing, as one report.
 ---
 --- ui.getElements() enumerates ONLY elements the Lua layer created, so this is the mod's
@@ -673,8 +659,6 @@ local function pollDevCommand()
     state.heartbeatSeconds = command.seconds or 10
     state.heartbeatElapsed = 0
     print('idle-openmw: heartbeat every ' .. tostring(state.heartbeatSeconds) .. 's')
-  elseif command.verb == 'note' then
-    state.operatorNote = command.text
   elseif command.verb == 'nav' then
     -- Measure the nav path the RUNTIME takes, because "No route to move" is the same symptom for
     -- a bad start point, an unset target and a port that rejected a perfectly good path.
@@ -800,7 +784,6 @@ local function pollDevCommand()
     print('idle-openmw: telemetry every ' .. tostring(state.telemetrySeconds) .. 's')
   elseif command.verb == 'stop' then
     state.heartbeatSeconds = nil
-    state.operatorNote = nil
   else
     print('idle-openmw: unknown dev command: ' .. tostring(command.text))
   end
@@ -1668,6 +1651,10 @@ local function update(dt)
       for slot, id in pairs(state.executor.autoEquipped or {}) do state.director:noteAutoEquip(slot, id) end
       state.executor.autoEquipped = nil
       local result = state.director:tick(elapsed, snapshot)
+      -- The activity feed (scripts/idle/feed.lua): built from the director's own status and log,
+      -- once per director tick -- never per frame, and never from a file.
+      state.feed = state.feed or feedMod.new(6)
+      state.feed:observe(state.director:status(), state.director.log:recent(20), state.director.time)
       -- Quest and milestone notifications: no in-game toast exists yet, so they go to the log
       -- (where the desktop loop and the Android host both read them) and the queue stays empty.
       for _, note in ipairs(state.director:drainNotifications()) do
@@ -1866,6 +1853,7 @@ local function panel()
     dialogue = fromDirector.dialogue,
     topics = fromDirector.topics,
     log = fromDirector.log,
+    feed = state.feed and state.feed:recent(6) or {},
     player = fromEngine.player,
     inventory = fromEngine.inventory,
     journal = fromEngine.journal,
@@ -2143,8 +2131,12 @@ return {
     --- What this engine can do (scripts/runtime/capabilities.lua). Probed once.
     capabilities = function() return state.capabilities end,
 
-    --- The HUD narration line (scripts/idle/narration.lua): the operator's note if
-    --- `narration.txt` exists in the data folder, otherwise what the mod is doing.
+    --- The activity feed, newest last: [{ text, level, time }], at most `n` (default 6).
+    feed = function(n)
+      return state.feed and state.feed:recent(n or 6) or {}
+    end,
+    --- The HUD narration line (scripts/idle/narration.lua): the newest activity-feed line
+    --- (scripts/idle/feed.lua), or what the mod is doing before anything has happened.
     narration = function()
       if not state.director then return '' end
       local status = state.director:status()
@@ -2160,11 +2152,14 @@ return {
         if status.uiLabel then parts[#parts + 1] = 'screen: ' .. tostring(status.uiLabel) end
       end
       local line = table.concat(parts, ' -- ')
-      if state.operatorNote then line = state.operatorNote end
+      -- In the world the newest feed line is the headline; while holding (character creation,
+      -- menus) the "Holding: ..." explanation stays, because that is the thing to be told.
+      local headline = state.feed and state.feed:headline()
+      if headline and status.phase == 'world' then line = headline end
       -- Say when the world is paused: a paused game runs no simulation and takes no input,
       -- so "nothing is happening" and "the mod is stuck" look the same from outside.
       if state.paused == true then line = 'PAUSED -- ' .. line end
-      return narrationMod.choose(operatorNarration(), line)
+      return narrationMod.choose(line)
     end,
     setMode = function(mode)
       if not state.director then return nil end

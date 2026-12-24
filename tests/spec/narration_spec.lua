@@ -126,18 +126,13 @@ describe('idle.narration', function()
   end)
 
   describe('choose', function()
-    it("prefers the operator's line over the mod's", function()
-      assert.equals('watch this', narration.choose('watch this', 'the mod thinks'))
+    it("returns the mod's line, made safe to draw", function()
+      assert.equals('the mod thinks', narration.choose('  the mod\nthinks '))
     end)
 
-    it("falls back to the mod's line when the operator has none", function()
-      assert.equals('the mod thinks', narration.choose(nil, 'the mod thinks'))
-      assert.equals('the mod thinks', narration.choose('', 'the mod thinks'))
-      assert.equals('the mod thinks', narration.choose('   ', 'the mod thinks'))
-    end)
 
     it('is empty when there is nothing to say', function()
-      assert.equals('', narration.choose(nil, nil))
+      assert.equals('', narration.choose(nil))
     end)
   end)
 

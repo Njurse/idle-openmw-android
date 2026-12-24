@@ -31,8 +31,14 @@ local function number(value)
   return util.formatNumber(n)
 end
 
---- The newest log entry's message (the log is oldest-first), or nil.
+--- The newest feed line (scripts/idle/feed.lua), else the newest log message, or nil.
+--- Both are oldest-first.
 local function newestLog(panel, status)
+  local feed = type(panel.feed) == 'table' and panel.feed or nil
+  local newest = feed and feed[#feed]
+  if type(newest) == 'table' and type(newest.text) == 'string' and newest.text ~= '' then
+    return newest.text
+  end
   local log = (type(panel.log) == 'table' and panel.log)
     or (type(status.log) == 'table' and status.log) or nil
   local last = log and log[#log]

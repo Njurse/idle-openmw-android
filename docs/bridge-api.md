@@ -109,8 +109,13 @@ heartbeat 10      # human-readable UI report every 10s
 telemetry 10      # machine-readable telemetry every 10s
 ```
 
-both written into `mods/idle_openmw/dev_command.txt` (gitignored, like `idle_api.txt` and
-`narration.txt`).
+both written into `mods/idle_openmw/dev_command.txt` (gitignored, like `idle_api.txt`).
+
+The HUD's activity feed is built inside the mod from its own events (goal changes, health
+crossing 50%/25%, every activity-log entry) by `scripts/idle/feed.lua`. It reaches a host as
+`feed` in the app payload: up to 6 `{ message, level, time }` entries, oldest first, `level` one of
+`info | good | warn | bad`. `IdleOpenMW.feed(n)` returns the same list in Lua. Nothing outside the
+mod writes to it (the old `narration.txt` operator file is gone).
 
 ```
 IDLEAPI {"ok":true,"telemetry":true,"result":{"player":{...},"cell":{...},"ui":{...}}}

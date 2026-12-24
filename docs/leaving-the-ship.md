@@ -1,6 +1,6 @@
 # Walking out of the ship: pathfind, look, use
 
-The first real goal of the project: **DeepSeek, inside the prison ship, walks to the trap door,
+The first real goal of the project: **the character, inside the prison ship, walks to the trap door,
 looks up at it, and uses it to step out onto the hull.**
 
 That is a three-part problem, and each part had to be pinned to something the engine actually

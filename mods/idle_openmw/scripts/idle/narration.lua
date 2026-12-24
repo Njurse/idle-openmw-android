@@ -8,16 +8,14 @@
 -- useful answer -- a single line of current intent, drawn on the HUD, replaced as the
 -- intent changes. It is deliberately NOT a log: a log is for later, this is for now.
 --
--- Two sources:
---   * the director's own line (what the brain decided), and
---   * an optional `narration.txt` in the data folder (scripts/runtime reads it through
---     openmw.vfs), which lets an operator narrate over the top while watching a run.
+-- One source: the mod's own line (the newest feed entry, scripts/idle/feed.lua, or what the
+-- brain decided). There is no outside channel: the old `narration.txt` operator file is gone.
 --
 -- PURE. No engine access, so the wrapping and clamping rules are unit-testable.
 
 local M = {}
 
---- Longest narration we will draw, in bytes. It WAS 220, which cut the live feed off
+--- Longest narration we will draw, in bytes. It WAS 220, which cut long lines off
 --- mid-sentence on screen at about one line's worth. The box is wrapped and now several
 --- lines tall, so a short paragraph fits; beyond this it is not worth reading on a phone.
 M.MAX_LENGTH = 600
@@ -125,14 +123,10 @@ function M.new(initial)
   return api
 end
 
---- Choose what to show: an operator's line wins over the mod's own, so someone watching
---- a run can narrate over the top without having to disable anything.
---- @param operatorText string|nil text from narration.txt
+--- Choose what to show: the mod's own line, made safe to draw.
 --- @param modText string|nil the director's own line
 --- @return string
-function M.choose(operatorText, modText)
-  local operator = M.sanitize(operatorText)
-  if operator ~= '' then return operator end
+function M.choose(modText)
   return M.sanitize(modText)
 end
 

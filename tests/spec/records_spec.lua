@@ -18,10 +18,10 @@ describe('idle.records', function()
   describe('substitute', function()
     it('fills the placeholders we can actually know', function()
       local text, count = records.substitute('Congratulations, %PCName the %NextPCRank.', {
-        PCName = 'DeepSeek',
+        PCName = 'Tester',
       })
       -- the one we cannot know stays visible rather than being invented or dropped
-      assert.equals(text, 'Congratulations, DeepSeek the %NextPCRank.')
+      assert.equals(text, 'Congratulations, Tester the %NextPCRank.')
       assert.equals(count, 1)
     end)
 

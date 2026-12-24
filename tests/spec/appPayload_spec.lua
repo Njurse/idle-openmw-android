@@ -70,6 +70,17 @@ describe('idle.appPayload', function()
       assert.equals(2, payload.lastLog.time)
     end)
 
+    it('sends the activity feed, newest last, capped at six, with levels', function()
+      local feed = {}
+      for i = 1, 8 do feed[i] = { text = 'line ' .. i, level = i == 8 and 'warn' or 'info', time = i } end
+      local payload = appPayload.project({ feed = feed })
+      assert.equals(6, #payload.feed)
+      assert.equals('line 3', payload.feed[1].message)
+      assert.equals('line 8', payload.feed[6].message)
+      assert.equals('warn', payload.feed[6].level)
+      assert.equals(0, #appPayload.project({}).feed)
+    end)
+
     it('serialises with the mod\'s own json encoder', function()
       -- The app decodes with org.json, so the payload has to be valid JSON by that standard too.
       local encoder = require('scripts.idle.json')

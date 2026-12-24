@@ -47,6 +47,11 @@ public final class Bridge {
         public String playerName = "";
         /** The newest activity-log line, so the HUD can show what just happened. */
         public String lastLog = "";
+        /**
+         * The activity feed, oldest first: each entry is {message, level} with level one of
+         * info, good, warn, bad. Built by the mod (scripts/idle/feed.lua); empty on old payloads.
+         */
+        public java.util.List<String[]> feed = new java.util.ArrayList<String[]>();
         public float health;
         public float magicka;
         public float fatigue;
@@ -86,6 +91,11 @@ public final class Bridge {
             + "\"phase\":\"world\","
             + "\"cell\":\"Seyda Neen, Arrille's Tradehouse\","
             + "\"lastLog\":{\"time\":312.4,\"message\":\"Spotted a mudcrab near the dock\"},"
+            + "\"feed\":["
+            + "{\"time\":280,\"level\":\"info\",\"message\":\"Walking to Seyda Neen\"},"
+            + "{\"time\":312.4,\"level\":\"info\",\"message\":\"Spotted a mudcrab near the dock\"},"
+            + "{\"time\":318,\"level\":\"warn\",\"message\":\"Fighting a mudcrab\"},"
+            + "{\"time\":331,\"level\":\"warn\",\"message\":\"Health low (45%)\"}],"
             + "\"player\":{\"name\":\"Dralas\",\"gold\":1240,\"level\":5,\"encumbrance\":{\"current\":35,\"max\":90}},"
             + "\"status\":{\"healthFraction\":0.84,\"magickaFraction\":0.61,\"fatigueFraction\":0.72}"
             + "}";
@@ -162,6 +172,20 @@ public final class Bridge {
                 state.playerName = player.optString("name", "");
                 state.gold = (gold >= 0 ? "Gold " + gold : "Gold --")
                         + "   lvl " + (level >= 0 ? String.valueOf(level) : "--");
+            }
+
+            org.json.JSONArray feed = root.optJSONArray("feed");
+            if (feed != null) {
+                for (int i = 0; i < feed.length(); i++) {
+                    JSONObject entry = feed.optJSONObject(i);
+                    if (entry == null) {
+                        continue;
+                    }
+                    String message = entry.optString("message", "");
+                    if (!message.isEmpty()) {
+                        state.feed.add(new String[] {message, entry.optString("level", "info")});
+                    }
+                }
             }
 
             JSONObject last = root.optJSONObject("lastLog");

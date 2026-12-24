@@ -125,6 +125,23 @@ function M.project(panel)
     end
   end
 
+  -- The activity feed (scripts/idle/feed.lua): the last few things that happened, oldest first.
+  -- The app draws the newest three; `lastLog` above stays for hosts that predate it.
+  payload.feed = {}
+  if type(panel.feed) == 'table' then
+    local first = math.max(1, #panel.feed - 5)
+    for i = first, #panel.feed do
+      local entry = panel.feed[i]
+      if type(entry) == 'table' and type(entry.text) == 'string' and entry.text ~= '' then
+        payload.feed[#payload.feed + 1] = {
+          message = text(entry.text),
+          level = text(entry.level or 'info'),
+          time = number(entry.time, 1),
+        }
+      end
+    end
+  end
+
   return payload
 end
 

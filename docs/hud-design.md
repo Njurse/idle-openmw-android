@@ -55,13 +55,23 @@ Reuse, do not re-skin:
 - Build text with `HudKit.text/label`, sizes with `HudKit.dp`, plates with `HudKit.plate`.
 - Selected cell uses the tile **active** look; a pressed cell uses **pressed**.
 - The orders `inventory`, `journal`, `magic`, `map` already exist in `AppUi.COMMANDS` and are the
-  entry points.
+  entry points. The inventory is built: see [inventory.md](inventory.md) (`InventoryPanel`, `GearTile`).
 
 ## Bridge fields used
 
 `Bridge.State`: `goal`, `reason` (from `goalReason`), `mode`, `caption` (the `cell` field),
 pools (`health`, `magicka`, `fatigue`, 0..1), `goldAmount`, `level`, `playerName`, `lastLog`
 (newest log message), plus `phase`/`screenKind` for chargen. See [bridge-api.md](bridge-api.md).
+
+## Activity feed
+
+The "what is happening / what just happened" lines come from `scripts/idle/feed.lua`, which watches
+only the mod's own events: goal changes, health dropping below 50% and 25% (once per crossing, with
+a `warn` / `bad` level) and each activity-log entry with its own level. Identical consecutive lines
+are dropped; the ring keeps 6. It reaches the app as `feed` in the payload (`message`, `level`,
+`time`); `ActivityTicker.setFeed` shows the newest three, the newest brightest, `warn` in amber and
+`bad` in the health red. The Lua overlay shows the same three lines in its bottom box. There is no
+file or outside channel: `narration.txt` was removed.
 
 ## Still missing
 

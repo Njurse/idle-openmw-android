@@ -18,6 +18,7 @@ local debugHud = require('scripts.idle.debugHud')
 local debugLayout = require('scripts.idle.debugLayout')
 local themeMod = require('scripts.idle.theme')
 local narrationMod = require('scripts.idle.narration')
+local feedMod = require('scripts.idle.feed')
 
 local ui = engine.ui()
 local engines = engine.util()
@@ -29,8 +30,7 @@ local REFRESH_SECONDS = 0.5
 local state = {
   disabled = false, built = false, hidden = false, collapsed = false,
   since = REFRESH_SECONDS, layout = nil, theme = nil, tapToMove = true,
-  tap = nil, card = nil, lines = {}, narrationElement = nil,
-  narration = narrationMod.new(),
+  tap = nil, card = nil, lines = {}, narrationRows = {}, feedKey = nil,
 }
 
 local function idle() return interfaces and interfaces.IdleOpenMW end
@@ -197,27 +197,56 @@ local function render()
   end
 end
 
---- The narration is shown even while the card is hidden (character creation).
+--- How many feed lines the box shows. Older ones are dimmer, the newest is cream.
+local FEED_ROWS = 3
+--- Brightness of each row slot from the top (oldest) to the bottom (newest).
+local ROW_DIM = { 0.55, 0.78, 1.0 }
+
+local function destroyNarration()
+  for _, element in ipairs(state.narrationRows) do destroy(element) end
+  state.narrationRows, state.feedKey = {}, nil
+end
+
+--- The activity feed (scripts/idle/feed.lua) is shown even while the card is hidden
+--- (character creation): the last few lines, the newest on the bottom row.
 local function updateNarration()
   local api = idle()
   if not (api and type(api.narration) == 'function') then return end
-  local ok, text = pcall(api.narration)
+  local ok, headline = pcall(api.narration)
   if not ok then return end
-  local changed = state.narration:set(text)
-  if not state.narrationElement then
-    local cfg = readConfig()
-    if not state.theme then loadTheme(cfg) end
-    local L = debugLayout.compute(screenSize(), cfg)
-    local r = L.narration
-    state.narrationElement = create({
-      x = r.x, y = r.y, width = r.width, height = r.height, text = state.narration:get(),
-      size = 16 * L.textScale, color = colour(themeMod.FALLBACK), passthrough = true,
+  local entries = {}
+  if type(api.feed) == 'function' then
+    local okFeed, got = pcall(api.feed, FEED_ROWS)
+    if okFeed and type(got) == 'table' then entries = got end
+  end
+  local rows = feedMod.rows(entries, narrationMod.sanitize(headline), FEED_ROWS)
+  local parts = {}
+  for _, row in ipairs(rows) do parts[#parts + 1] = row.text end
+  local key = table.concat(parts, '\n')
+  if key == state.feedKey and #state.narrationRows > 0 then return end
+
+  local cfg = readConfig()
+  if not state.theme then loadTheme(cfg) end
+  local L = debugLayout.compute(screenSize(), cfg)
+  local r = L.narration
+  local rowHeight = math.floor(r.height / FEED_ROWS)
+  -- Rebuild the rows: a handful of small text elements, and this only runs when the text changed.
+  destroyNarration()
+  state.feedKey = key
+  for i, row in ipairs(rows) do
+    -- bottom-anchored: the newest row is the lowest, a short feed leaves the top empty
+    local slot = FEED_ROWS - (#rows - i)
+    local dim = ROW_DIM[slot] or 1.0
+    local c = themeMod.FALLBACK
+    -- cream scaled toward black: the dimmer rows recede without needing an alpha property
+    local scaled = { r = c.r * dim, g = c.g * dim, b = c.b * dim }
+    state.narrationRows[#state.narrationRows + 1] = create({
+      x = r.x, y = r.y + (slot - 1) * rowHeight, width = r.width, height = rowHeight,
+      text = row.text, size = 16 * L.textScale, color = colour(scaled), passthrough = true,
       wordWrap = true, multiline = true, autoSize = false, textShadow = true,
       textAlignH = ui.ALIGNMENT and ui.ALIGNMENT.Center or nil,
       textAlignV = ui.ALIGNMENT and ui.ALIGNMENT.Start or nil,
     })
-  elseif changed then
-    setText(state.narrationElement, state.narration:get())
   end
 end
 
@@ -240,8 +269,8 @@ local function update(dt)
   if state.disabled then return end
   if not usable() then state.disabled = true return end
   if androidShellOwnsUi() then
-    pcall(destroyCard); pcall(destroy, state.narrationElement)
-    state.narrationElement, state.disabled = nil, true
+    pcall(destroyCard); pcall(destroyNarration)
+    state.disabled = true
     print('[IdleOpenMW] android shell attached; debug overlay stands down')
     return
   end

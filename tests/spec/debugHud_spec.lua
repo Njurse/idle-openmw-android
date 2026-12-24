@@ -20,6 +20,12 @@ describe('idle.debugHud', function()
       assert.equals('Heading to Balmora', lines[6].text)
     end)
 
+    it('prefers the newest feed line over the log for the last row', function()
+      local panel = panels.panel()
+      panel.feed = { { text = 'Exploring', level = 'info' }, { text = 'Health low (45%)', level = 'warn' } }
+      assert.equals('Health low (45%)', hud.lines(panel, nil)[5].text)
+    end)
+
     it('marks the goal as the header and the reason as dim', function()
       local lines = hud.lines(panels.panel(), nil)
       assert.equals('mode', lines[1].role)

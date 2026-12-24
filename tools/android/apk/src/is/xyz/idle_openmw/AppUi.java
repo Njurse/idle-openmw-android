@@ -271,7 +271,11 @@ public final class AppUi {
             portrait.setCharacter(state.playerName,
                     state.level >= 0 ? "lvl " + state.level : "");
             portrait.setHealth(state.health);
-            if (!state.lastLog.isEmpty() && !state.lastLog.equals(lastLogShown)) {
+            if (!state.feed.isEmpty()) {
+                // The mod's own feed (goal changes, health warnings, log entries) wins over the
+                // lone lastLog line, which stays as the fallback for older payloads.
+                ticker.setFeed(state.feed);
+            } else if (!state.lastLog.isEmpty() && !state.lastLog.equals(lastLogShown)) {
                 lastLogShown = state.lastLog;
                 ticker.push(state.lastLog);
             }

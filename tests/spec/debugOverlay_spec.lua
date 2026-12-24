@@ -19,6 +19,7 @@ describe('runtime.debugOverlay', function()
       panel = function() return panel end,
       getConfig = function() return panel.config end,
       narration = function() return 'Heading to Balmora' end,
+      feed = function() return { { text = 'Exploring', level = 'info' }, { text = 'Heading to Balmora', level = 'info' } } end,
       act = function(action, payload) calls[#calls + 1] = { action = action, payload = payload }; return true end,
     }
   end
@@ -51,6 +52,7 @@ describe('runtime.debugOverlay', function()
     local joined = table.concat(texts, '|')
     assert.is_not_nil(joined:find('fight', 1, true))
     assert.is_not_nil(joined:find('Heading to Balmora', 1, true))
+    assert.is_not_nil(joined:find('Exploring', 1, true)) -- the older feed line shows too
   end)
 
   it('a world tap on the tap layer calls act(walk_to)', function()

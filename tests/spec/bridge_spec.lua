@@ -14,7 +14,7 @@ describe('idle.bridge', function()
     -- are sent; a fixture that violates it is exactly what the validation should catch
     return bridge.new(sources or {
       capabilities = function() return { revision = 129 } end,
-      player = function() return { id = 'p1', kind = 'player', name = 'DeepSeek', gold = 12 } end,
+      player = function() return { id = 'p1', kind = 'player', name = 'Tester', gold = 12 } end,
       cell = function() return { id = 'ship cabin', kind = 'cell', name = 'Imperial Prison Ship' } end,
       entities = function(params)
         return { actors = { { id = 'n1', kind = 'npc', name = 'guard',
@@ -82,7 +82,7 @@ describe('idle.bridge', function()
     it('serves the runtime sources', function()
       local envelope = ask(make(), { method = 'player' })
       assert.is_true(envelope.ok)
-      assert.equals('DeepSeek', envelope.result.name)
+      assert.equals('Tester', envelope.result.name)
     end)
 
     it('passes params to the source', function()
@@ -215,7 +215,7 @@ describe('idle.bridge', function()
       assert.equals(bridge.PREFIX, line:sub(1, #bridge.PREFIX))
       local envelope = json.decode(line:sub(#bridge.PREFIX + 1))
       assert.is_true(envelope.telemetry)
-      assert.equals('DeepSeek', envelope.result.player.name)
+      assert.equals('Tester', envelope.result.player.name)
       assert.equals('Imperial Prison Ship', envelope.result.cell.name)
     end)
 
