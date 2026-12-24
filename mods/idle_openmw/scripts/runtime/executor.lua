@@ -921,7 +921,9 @@ function Executor:_openDoorsAhead()
 
   local door = pathfinder.doorAhead(
     self_.position or { x = 0, y = 0, z = 0 },
-    self_.rotation or 0,
+    -- NOT `self_.rotation`: on 0.52 that is a Transform userdata, and angleDelta threw on it
+    -- ("attempt to perform arithmetic on local 'from' (a userdata value)") every frame near a door
+    (yawOf(self_)) or 0,
     list,
     { radius = self.cfg.behaviour.doorOpenRadius or 128 })
   if not door then return nil end

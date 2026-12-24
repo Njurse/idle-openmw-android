@@ -59,6 +59,7 @@ local LEVEL_UP_RETRY_SECONDS = 600   -- sim seconds before a level-up that did n
 local goalScoring = require('scripts.idle.goalScoring')
 local townSeek = require('scripts.idle.townSeek')
 local pathRetry = require('scripts.idle.pathRetry')
+local settlement = require('scripts.idle.settlement')
 local goalCommit = require('scripts.idle.goalCommit')
 townSeek.install(goalScoring)
 local economy = require('scripts.idle.economy')
@@ -461,6 +462,21 @@ function Director:_watchQuests(quests)
   end
 end
 
+--- Tell the player when the character walks into a town (settlement.arrived: not for moving between
+--- the street and a shop inside it). The first snapshot only sets the baseline.
+function Director:_watchSettlement(cell)
+  if not cell then return end
+  local previous = self.lastCell
+  self.lastCell = cell
+  if not previous then return end
+  local arrived, name = settlement.arrived(previous, cell, { cfg = self.cfg })
+  if arrived then
+    local text = ('Arrived in %s'):format(tostring(name))
+    self:logLine(text, 'good')
+    self.notifications:push(notifyMod.KIND.milestone, text, nil, 'notable', self.time)
+  end
+end
+
 --- The runtime tells us about equips it made by itself (a weapon drawn for a fight), so they are
 --- not mistaken for the player's choice.
 function Director:noteAutoEquip(slot, id) gear.expect(self.gearPins, slot, id) end
@@ -504,6 +520,7 @@ function Director:tick(dt, snapshot)
   world.town = townSeek.assess(snapshot.player, self.cfg, world)
   self.view = view
   self.snapshot = snapshot
+  self:_watchSettlement((snapshot.player or {}).cell)
 
   local natural, ranked, naturalRow = goalScoring.select(view, self.weights, world, self.cfg)
   self.ranked = ranked
@@ -516,6 +533,7 @@ function Director:tick(dt, snapshot)
   natural, naturalRow = M.applyHysteresis(natural, naturalRow, self.goal, ranked, self.cfg)
   -- a fight or a walk to town, once started, is held (scripts/idle/goalCommit.lua)
   self.commit = self.commit or goalCommit.new()
+  natural, naturalRow = goalCommit.preferFight(natural, naturalRow, ranked, world)
   natural, naturalRow = goalCommit.apply(self.commit, natural, naturalRow, ranked, self.time, self.cfg)
 
   -- Where are we in the game's life? During character creation, the main menu or

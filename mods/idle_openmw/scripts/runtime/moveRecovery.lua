@@ -93,6 +93,9 @@ function M.install(Executor)
     rec.hop = false
 
     local canSnap = self.route and self.route.nav and type(self.route.nav.snap) == 'function'
+    -- a STUCK character is not helped by re-aiming at the same place from the same spot: go
+    -- straight to the stages that change where it is standing or how it moves
+    if reason == 'stuck' then canSnap = false end
     local action = rec.retry:failed(here, reason, { canSnap = canSnap })
 
     if action.kind == 'giveup' then

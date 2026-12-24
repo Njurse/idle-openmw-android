@@ -30,7 +30,6 @@ M.CELL = 8192
 M.HOP = 6000
 --: closer than this to a town's middle there is nothing left to do
 M.ARRIVED = 1500
-M.THREAT_RANGE = 1500   -- a hostile this close is the fight's business, not a reason to keep walking
 
 M.TOWNS = {
   { name = 'Seyda Neen', gridX = -2, gridY = -9 },
@@ -118,9 +117,6 @@ M.GOAL = {
   need = function(_, world)
     local town = world and world.town
     if not (town and town.dest) then return 0 end
-    -- never stroll off while a hostile is within reach: that is the fight's call (or flee's)
-    local enemy = world.nearest and world.nearest.enemy
-    if enemy and (enemy.distance or math.huge) < M.THREAT_RANGE then return 0 end
     return 0.5
   end,
   opportunity = function() return 1.0 end,

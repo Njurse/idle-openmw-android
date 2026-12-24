@@ -2,7 +2,6 @@
 -- A fight or a walk to town, once started, is held: scripts/idle/goalCommit.lua.
 describe('idle.goalCommit', function()
   local goalCommit = require('scripts.idle.goalCommit')
-  local townSeek = require('scripts.idle.townSeek')
 
   local function rows(...)
     local out = {}
@@ -51,12 +50,34 @@ describe('idle.goalCommit', function()
     assert.equals('talk', pick(off, 'talk', rows('seek_town', 'talk'), 1, cfg))
   end)
 
-  it('seek_town has no need while a hostile is within reach', function()
-    local world = { town = { dest = { x = 1, y = 1, z = 0 } } }
-    assert.equals(0.5, townSeek.GOAL.need(nil, world))
-    world.nearest = { enemy = { distance = 300 } }
-    assert.equals(0, townSeek.GOAL.need(nil, world))
-    world.nearest = { enemy = { distance = townSeek.THREAT_RANGE + 500 } }
-    assert.equals(0.5, townSeek.GOAL.need(nil, world))
+  it('prefers a fight the goal wants over a walk to town, only when a hostile is in reach', function()
+    local ranked = rows('seek_town', 'fight')
+    local near = { nearest = { enemy = { distance = 300 } } }
+    local far = { nearest = { enemy = { distance = 5000 } } }
+    assert.equals('fight', (goalCommit.preferFight('seek_town', {}, ranked, near)))
+    assert.equals('seek_town', (goalCommit.preferFight('seek_town', {}, ranked, far)))
+    assert.equals('seek_town', (goalCommit.preferFight('seek_town', {}, rows('seek_town'), near)),
+      'if fight declines the enemy, keep walking rather than idle')
+  end)
+
+  describe('arrival notification', function()
+    local directorMod = require('scripts.idle.director')
+    local classes = require('tests.fixtures.classes')
+    local states = require('tests.fixtures.states')
+    it('says "Arrived in <town>" once when the cell changes from wilderness to a town', function()
+      local d = directorMod.new({ classDef = classes.warrior })
+      local function tick(cell)
+        d:tick(1, { player = states.warrior({ cell = cell }), world = { opportunities = {} } })
+      end
+      tick({ isExterior = true })
+      tick({ name = 'Pelagiad', isExterior = true })
+      tick({ name = 'Pelagiad', isExterior = true })
+      local titles, count = {}, 0
+      for _, n in ipairs(d:drainNotifications()) do
+        titles[#titles + 1] = n.title
+        if n.title == 'Arrived in Pelagiad' then count = count + 1 end
+      end
+      assert.equals(1, count, table.concat(titles, ' | '))
+    end)
   end)
 end)

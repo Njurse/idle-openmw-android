@@ -91,7 +91,14 @@ M.GOALS = {
       if danger(world) <= cfg.thresholds.dangerEngage then return 1.0 end
       return 0.25
     end,
-    opportunity = function(_, world) return util.clamp(enemies(world) / 3, 0, 1) end,
+    opportunity = function(_, world)
+      local o = util.clamp(enemies(world) / 3, 0, 1)
+      -- ONE hostile close enough to be on us is a fight, not a third of one: with the plain
+      -- count its score sat at 0.02 and lost to `talk` while the creature chewed on the character.
+      local near = world and world.nearest and world.nearest.enemy
+      if near and (near.distance or math.huge) < 800 then o = math.max(o, 0.8) end
+      return o
+    end,
     risk = function(_, world) return danger(world) end,
     reason = function(_, world) return ('%d hostiles, danger %.2f'):format(math.floor(enemies(world)), danger(world)) end,
   },

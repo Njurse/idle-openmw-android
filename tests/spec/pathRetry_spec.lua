@@ -298,6 +298,20 @@ describe('executor move recovery', function()
     end)
   end)
 
+  it('does not throw near a door when the rotation is engine userdata', function()
+    if type(newproxy) ~= 'function' then return end
+    withEnv({ position = { x = 0, y = 0, z = 0 }, rotation = 0 }, function(env)
+      env.self.rotation = newproxy(true)
+      env.self.object.rotation = nil
+      env.nearby = env.nearby or {}
+      env.nearby.doors = { { position = { x = 0, y = 60, z = 0 }, id = 'door' } }
+      local ex = executorMod.new(env, cfg, { nav = nav(function() return false end) })
+      ex:submit({ { type = 'move', dest = { x = 0, y = 500, z = 0 } } })
+      local ok, err = pcall(function() ex:update(0.1, 0); ex:update(0.1, 0.2) end)
+      assert.is_true(ok, tostring(err))
+    end)
+  end)
+
   describe('director', function()
     local directorMod = require('scripts.idle.director')
     local classes = require('tests.fixtures.classes')

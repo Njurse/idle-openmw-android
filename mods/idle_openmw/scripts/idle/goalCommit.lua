@@ -31,6 +31,19 @@ local function viable(ranked, id)
   return nil
 end
 
+M.THREAT_RANGE = 800   -- a hostile this close, when fight WANTS it, outranks a walk to town
+
+--- Do not stroll off while a hostile is within reach AND the fight goal actually wants it.
+--- (Suppressing seek_town outright left the character idling when fight declined the enemy.)
+function M.preferFight(goal, row, ranked, world)
+  if goal ~= 'seek_town' then return goal, row end
+  local enemy = world and world.nearest and world.nearest.enemy
+  if not (enemy and (enemy.distance or math.huge) < M.THREAT_RANGE) then return goal, row end
+  local fight = viable(ranked, 'fight')
+  if fight then return 'fight', fight end
+  return goal, row
+end
+
 --- @param state table from M.new()
 --- @param goal string|nil the goal the scorer (after hysteresis) wants
 --- @param row table|nil its ranked row
