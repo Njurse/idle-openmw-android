@@ -1266,7 +1266,10 @@ local function ensureInit()
   state.executor = executorMod.new(env, state.cfg, {
     nav = makeNavPort(),
     rng = state.director.rng,
-    onLog = function(message, level) state.director:logLine(message, level) end,
+    onLog = function(message, level)
+      state.director:logLine(message, level)
+      print('idle-openmw: exec: ' .. tostring(message))   -- the engine log is where runs are read
+    end,
   })
 
   local restore = state.pendingRestore

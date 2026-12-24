@@ -734,15 +734,13 @@ describe('runtime.openmw adapter', function()
       end)
     end)
 
-    it('says why it cannot fight when there is nothing to draw', function()
+    it('fights bare-handed when there is nothing to draw (it used to never engage)', function()
       withEnv({ classId = 'warrior', position = { x = 0, y = 0, z = 0 }, inventory = {} },
         function(env)
           local ex = executorMod.new(env, cfg, {})
           local ready, why = ex:ensureReadyToFight()
-          assert.is_false(ready)
-          -- the reason must name the ACTUAL obstacle, not a guess: the first version of this said
-          -- "no spell known" about a character that plainly had one
-          assert.is_true(tostring(why):find('spell') ~= nil, tostring(why))
+          assert.is_true(ready, tostring(why))
+          assert.equals(env.types.Actor.getStance(env.self.object), env.types.Actor.STANCE.Weapon)
         end)
     end)
 
@@ -774,13 +772,13 @@ describe('runtime.openmw adapter', function()
       end)
     end)
 
-    it('refuses an attack outright when nothing can be drawn', function()
+    it('raises its fists for an attack when nothing can be drawn', function()
       withEnv({ classId = 'warrior', position = { x = 0, y = 0, z = 0 }, inventory = {} },
         function(env)
           local ex = executorMod.new(env, cfg, {})
           ex:submit({ { type = 'activate', kind = 'attack', target = { object = { activateBy = function() end } } } })
           ex:update(0, 0)
-          assert.equals(ex.applied.failedAttacks, 1)
+          assert.equals(1, ex.applied.draws)
         end)
     end)
 

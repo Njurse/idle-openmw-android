@@ -59,6 +59,7 @@ local LEVEL_UP_RETRY_SECONDS = 600   -- sim seconds before a level-up that did n
 local goalScoring = require('scripts.idle.goalScoring')
 local townSeek = require('scripts.idle.townSeek')
 local pathRetry = require('scripts.idle.pathRetry')
+local goalCommit = require('scripts.idle.goalCommit')
 townSeek.install(goalScoring)
 local economy = require('scripts.idle.economy')
 local dialogue = require('scripts.idle.dialogue')
@@ -513,6 +514,9 @@ function Director:tick(dt, snapshot)
   -- beats it by a margin. Emergencies ignore this: flee/survive always take over,
   -- and a goal that is no longer viable (need 0) is dropped at once.
   natural, naturalRow = M.applyHysteresis(natural, naturalRow, self.goal, ranked, self.cfg)
+  -- a fight or a walk to town, once started, is held (scripts/idle/goalCommit.lua)
+  self.commit = self.commit or goalCommit.new()
+  natural, naturalRow = goalCommit.apply(self.commit, natural, naturalRow, ranked, self.time, self.cfg)
 
   -- Where are we in the game's life? During character creation, the main menu or
   -- a load screen the director must not touch the character at all: emitting

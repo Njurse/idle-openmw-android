@@ -378,7 +378,11 @@ function M.combatReadiness(object, env)
   elseif hasSpell then
     return { canFight = true, fightWith = 'spell', stance = stance }
   end
-  return { canFight = false, stance = stance }
+  -- NOTHING to wield is not "cannot fight": drawing the Weapon stance with empty hands is a fist
+  -- fight (hand-to-hand). Reporting canFight=false here made `fight` a goal that never acts, so
+  -- the director fell through to `talk`/`explore` and the character never engaged anything --
+  -- "he doesn't seem to try to engage". The stance thresholds still decide WHETHER to fight.
+  return { canFight = true, fightWith = 'fists', stance = stance }
 end
 
 --- Put the readiness answer on an entity.

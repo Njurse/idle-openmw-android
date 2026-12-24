@@ -61,4 +61,5 @@ return {
   'tests.spec.warden_spec',
   'tests.spec.townSeek_spec',
   'tests.spec.pathRetry_spec',
+  'tests.spec.goalCommit_spec',
 }

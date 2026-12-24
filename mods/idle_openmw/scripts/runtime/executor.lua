@@ -577,9 +577,18 @@ function Executor:ensureReadyToFight()
       return false, ('the engine would not ready the spell %s (%s)')
         :format(tostring(chosenId), tostring(err))
     end
-    return false, 'no spell in the spellbook to ready'
   end
 
+  -- 3. bare hands: the Weapon stance with nothing wielded is a fist fight
+  if STANCE.Weapon ~= nil then
+    local ok, err = pcall(function() types.Actor.setStance(selfObject, STANCE.Weapon) end)
+    if ok then
+      self.applied.draws = (self.applied.draws or 0) + 1
+      self:log('Fighting bare-handed (no weapon, no spell)', 'info')
+      return true
+    end
+    return false, ('the engine would not raise fists (%s)'):format(tostring(err))
+  end
   return false, 'nothing to draw: no weapon carried and no spell known'
 end
 
