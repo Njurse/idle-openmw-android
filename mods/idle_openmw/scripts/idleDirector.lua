@@ -24,6 +24,7 @@ local engine = require('scripts.runtime.engine')
 local observer = require('scripts.runtime.observer')
 local executorMod = require('scripts.runtime.executor')
 local cellLabelMod = require('scripts.idle.cellLabel')
+local dialogueGuardMod = require('scripts.idle.dialogueGuard')
 local directorMod = require('scripts.idle.director')
 local configMod = require('scripts.idle.config')
 local uiModel = require('scripts.idle.uiModel')
@@ -1713,6 +1714,13 @@ local function update(dt)
       if ui and type(ui._getUiModeStack) == 'function' then
         local okStack, stack = pcall(ui._getUiModeStack)
         if okStack and type(stack) == 'table' then modes = stack end
+      end
+      -- a Dialogue the idle brain opened would pause the world forever (dt = 0): close it
+      state.dialogueGuard = state.dialogueGuard or dialogueGuardMod.new()
+      if dialogueGuardMod.step(state.dialogueGuard, modes,
+          { auto = not (state.director and state.director:isManual()) }) == 'close' then
+        print('idle-openmw: closing a Dialogue window that stayed open')
+        uiClose({ mode = 'Dialogue' })
       end
       local paused = engine.isWorldPaused()
       local state_ = uiStateMod.blocking(paused, modes or {})
