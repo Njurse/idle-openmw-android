@@ -1526,10 +1526,35 @@ local function markLookedAt(doors, crosshair)
   end
 end
 
+--- The cell the player is in RIGHT NOW, read from the engine (the snapshot only refreshes on the
+--- director's tick, and was nil at the moment an exit started: "looking for a way out of ?").
+function exitCellName()
+  local name
+  pcall(function()
+    local cell = playerObject().cell
+    name = cell.name
+    -- wilderness cells have an empty name: key them by grid so leaving a hut is still a change
+    if (name == nil or name == '') and cell.isExterior then name = 'exterior ' .. tostring(cell.gridX) .. ',' .. tostring(cell.gridY) end
+  end)
+  if type(name) ~= 'string' or name == '' then
+    local world = state.snapshot and state.snapshot.world
+    name = world and world.cell and world.cell.name or nil
+  end
+  return name
+end
+
 --- Start leaving by the nearest door: the console's "Go out" action and the bridge's
 --- `world.exit`.
 function startExit()
   if not state.director then return false end
+  -- "Go out" from the open air would walk to the nearest teleport door and walk INTO a house
+  -- (measured). There is nothing to leave.
+  local outdoors = false
+  pcall(function() outdoors = playerObject().cell.isExterior == true end)
+  if outdoors then
+    print('idle-openmw: exit -> already outside; nothing to leave')
+    return false
+  end
   local world = state.snapshot and state.snapshot.world
   local cell = world and world.cell
   state.exit = {
@@ -1537,7 +1562,7 @@ function startExit()
     phase = 'seek',
     aimed = false,
     tries = 0,
-    cellBefore = cell and cell.name or nil,
+    cellBefore = exitCellName() or (cell and cell.name) or nil,
     targetId = nil,
     lastReport = 0,
     reason = nil,
@@ -1564,6 +1589,33 @@ local function updateExit()
     state.exit = nil
     state.executor:clear()
     return
+  end
+
+  -- ---- verify the outcome (BEFORE picking a door again: a used door must be given time) ---
+  if exit.phase == 'verify' then
+    local now = exitCellName()
+    if now and exit.cellBefore and now ~= exit.cellBefore then
+      print(string.format('idle-openmw: exit -> OUT: %s -> %s', exit.cellBefore, now))
+      state.exit = nil
+      return
+    end
+    -- the snapshot only refreshes on the director's tick, so give it a couple of ticks before
+    -- deciding the door did nothing
+    local waited = frame - (exit.verifyAt or frame)
+    if waited > 120 then
+      if (exit.tries or 0) >= EXIT_ACTIVATION_TRIES then
+        exit.phase = 'failed'
+        exit.reason = 'used it ' .. tostring(exit.tries) .. ' times and did not move'
+        print('idle-openmw: exit -> FAILED: ' .. exit.reason)
+        state.exit = nil
+      else
+        -- aim again (the use may have turned the character) and try once more
+        exit.phase = 'aim'
+        exit.aimed = false
+      end
+    end
+    if state.exit and exit.phase == 'verify' then return end   -- still waiting on the door
+    if not state.exit then return end
   end
 
   local env = engine.env()
@@ -1608,7 +1660,14 @@ local function updateExit()
   end
 
   -- ---- decide the step ---------------------------------------------------
-  local decision = aimMod.step(chosen, from, reach,
+  -- Standing at the chosen approach point IS arriving: that point can sit just beyond the 3D
+  -- activation reach (the door's hinge is at a different height), and the route stops within a
+  -- tolerance of it. Waiting for a closer position meant walking in place at 205 of 192 forever.
+  local effectiveReach = reach
+  if exit.approach and from and aimMod.distance(from, exit.approach) <= 110 then
+    effectiveReach = math.max(reach or 0, (aimMod.distance(from, chosen.position) or 0) + 1)
+  end
+  local decision = aimMod.step(chosen, from, effectiveReach,
     { aimed = exit.aimed, aimFailures = exit.aimFailures or 0 })
 
   if decision.step == 'move' then
@@ -1628,6 +1687,15 @@ local function updateExit()
       else
         print('idle-openmw: exit -> no reachable standing point (' .. tostring(found and found.reason) .. '); walking to the door')
       end
+    end
+    -- An explicit "go out" beats the executor's memory of having given up near here (the same
+    -- rule a tap gets): measured, "No route to move (recently found unreachable)" every frame.
+    if exit.forgotten ~= exit.targetId and state.executor.forgetUnreachable then
+      exit.forgotten = exit.targetId
+      pcall(function()
+        state.executor:forgetUnreachable(exit.approach or chosen.position)
+        state.executor:forgetUnreachable(chosen.position)
+      end)
     end
     -- the executor's own route: it pathfinds and steers the character controls
     state.executor:submit({ { type = 'move', dest = exit.approach or chosen.position, run = false } })
@@ -1673,32 +1741,6 @@ local function updateExit()
     return
   end
 
-  -- ---- verify the outcome ------------------------------------------------
-  if exit.phase == 'verify' then
-    local world = state.snapshot and state.snapshot.world
-    local cell = world and world.cell
-    local now = cell and cell.name or nil
-    if now and exit.cellBefore and now ~= exit.cellBefore then
-      print(string.format('idle-openmw: exit -> OUT: %s -> %s', exit.cellBefore, now))
-      state.exit = nil
-      return
-    end
-    -- the snapshot only refreshes on the director's tick, so give it a couple of ticks before
-    -- deciding the door did nothing
-    local waited = frame - (exit.verifyAt or frame)
-    if waited > 120 then
-      if (exit.tries or 0) >= EXIT_ACTIVATION_TRIES then
-        exit.phase = 'failed'
-        exit.reason = 'used it ' .. tostring(exit.tries) .. ' times and did not move'
-        print('idle-openmw: exit -> FAILED: ' .. exit.reason)
-        state.exit = nil
-      else
-        -- aim again (the use may have turned the character) and try once more
-        exit.phase = 'aim'
-        exit.aimed = false
-      end
-    end
-  end
 end
 
 local function update(dt)

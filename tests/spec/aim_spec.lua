@@ -144,6 +144,16 @@ describe('idle.aim', function()
       assert.is_true(why:find('outside') ~= nil)
     end)
 
+    it('does not pick a locked door while an unlocked one exists', function()
+      local chosen = aim.chooseExit({
+        door({ id = 'locked', isTeleport = true, locked = true, distance = 10 }),
+        door({ id = 'open', isTeleport = true, distance = 300 }),
+      })
+      assert.equals(chosen.id, 'open')
+      -- but a locked door is still better than no answer at all
+      assert.equals('only', aim.chooseExit({ door({ id = 'only', locked = true }) }).id)
+    end)
+
     it('falls back to an ordinary door, and says that is what it is', function()
       local chosen, why = aim.chooseExit({ door({ id = 'cabin', distance = 20 }) })
       assert.equals(chosen.id, 'cabin')

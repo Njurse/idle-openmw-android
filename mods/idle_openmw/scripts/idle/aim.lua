@@ -126,6 +126,15 @@ function M.chooseExit(doors, reach, playerPosition)
   local teleport, teleportDistance = nil, nil
   local looked, lookedDistance = nil, nil
 
+  -- A locked door is never the way out: using it only rattles the lock, and the loop then burns
+  -- its tries on it (measured: four activations of a locked ex_nord_door_02, then FAILED).
+  -- If EVERY door is locked there is nothing better to do than try one, so they stay as the fallback.
+  local open = {}
+  for _, door in ipairs(doors) do
+    if door.locked ~= true then open[#open + 1] = door end
+  end
+  if #open > 0 then doors = open end
+
   for _, door in ipairs(doors) do
     if door.position then
       -- the entity reader fills `distance` in when it knows where the player is; if it did not,

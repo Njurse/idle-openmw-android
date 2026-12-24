@@ -1,0 +1,14 @@
+exit -> standing point 257,-210 (tag=r160#5, 9/25 reachable)
+exit -> walking to it (451 away, reach 192)
+exit -> walking to it (451 away, reach 192)
+exit -> using in_c_door_wood_square (try 1, crosshair skipped): called
+exit -> OUT: Pelagiad, Halfway Tavern -> Pelagiad
+tapdoor -> ex_nord_door_01 at 2228,-58559,1343
+exit -> looking for a way out of Pelagiad, Adanja's House
+exit -> target ex_nord_door_01 (0x1004a30): the nearest teleport door that leads outside
+exit -> standing point 106,-24 (tag=r160#8, 13/25 reachable)
+exit -> using ex_nord_door_01 (try 1, crosshair skipped): called
+exit -> using ex_nord_door_01 (try 2, crosshair skipped): called
+exit -> using ex_nord_door_01 (try 3, crosshair skipped): called
+exit -> using ex_nord_door_01 (try 4, crosshair skipped): called
+exit -> OUT: Pelagiad, Adanja's House -> Pelagiad
