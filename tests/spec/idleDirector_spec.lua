@@ -516,8 +516,17 @@ describe('runtime.idleDirector lifecycle + camera wiring', function()
   -- the loop does not crash (a nil global silently killed it on the engine), it walks while out
   -- of reach, and it uses the door once it is close enough and aimed.
   describe('leaving the cell by the door', function()
+    it('refuses to "go out" from the open air (it would walk INTO the nearest house)', function()
+      withScript(base({ doors = { { id = 'house', recordId = 'ex_nord_door_01',
+                                    position = { x = 0, y = 900, z = 0 } } } }), function(env, handlers)
+        tick(handlers, 1)
+        assert.is_false(handlers.interface.act('go_out'))
+        assert.is_nil(handlers.interface.getState().exit)
+      end)
+    end)
+
     it('reports honestly when there is no door to leave by', function()
-      withScript(base(), function(env, handlers)
+      withScript(base({ cell = { name = 'Ship', isExterior = false } }), function(env, handlers)
         tick(handlers, 1)   -- the director only exists after a tick; asking before is refused
         assert.is_true(handlers.interface.act('go_out'))
         tick(handlers, 3)
@@ -528,6 +537,7 @@ describe('runtime.idleDirector lifecycle + camera wiring', function()
 
     it('walks toward a door that is out of reach', function()
       withScript(base({
+        cell = { name = 'Ship', isExterior = false },
         doors = { { id = 'hatch', recordId = 'ex_de_shipdoor_01',
                     position = { x = 0, y = 900, z = 0 } } },
       }), function(env, handlers)
@@ -543,6 +553,7 @@ describe('runtime.idleDirector lifecycle + camera wiring', function()
 
     it('uses the door once in reach -- the whole point', function()
       withScript(base({
+        cell = { name = 'Ship', isExterior = false },
         doors = { { id = 'hatch', recordId = 'ex_de_shipdoor_01',
                     position = { x = 0, y = 40, z = 0 } } },
       }), function(env, handlers)
