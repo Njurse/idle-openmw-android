@@ -88,6 +88,12 @@ local ARROW = string.char(226, 134, 146)
 --   directive -- auto-play, but queued user orders take precedence
 --   auto      -- fully self-playing
 M.MODES = { 'manual', 'directive', 'auto' }
+
+--: How near (units) the character must be to a tap-to-move destination for the order to be done.
+--: Just over the route's own arrival tolerance (96): done means the WALK is done.
+M.WALK_DONE = 110
+--: ...and for how long (seconds), so the activate behind the walk has run first.
+M.WALK_DONE_GRACE = 2.5
 M.DEFAULT_MODE = 'auto'
 
 -- ---------------------------------------------------------------------------
@@ -475,6 +481,12 @@ function Director:_watchSettlement(cell)
   local previous = self.lastCell
   self.lastCell = cell
   if not previous then return end
+  -- A tap-to-move order is a set of COORDINATES, and coordinates belong to one cell. After a
+  -- door (or any teleport) they point at nowhere: measured live, the character stepped through a
+  -- door and then walked to the old cell's coordinates for the rest of the directive's 120 s.
+  if previous.name ~= cell.name or previous.gridX ~= cell.gridX or previous.gridY ~= cell.gridY then
+    self.directives:removeWhere(function(entry) return entry.id == 'walk_to' end)
+  end
   local arrived, name = settlement.arrived(previous, cell, { cfg = self.cfg })
   if arrived then
     local text = ('Arrived in %s'):format(tostring(name))
@@ -574,6 +586,27 @@ function Director:tick(dt, snapshot)
   -- A user directive overrides the director's own choice -- except when the
   -- character is in immediate danger, where safety always wins.
   local pending = self.directives:peek(self.time)
+  -- A tap-to-move order is DONE when the character is there. Left in force it kept the goal on
+  -- `walk_to` (and the controls on a finished walk) for the whole 120 s, so he stood where he had
+  -- been sent instead of going back to playing.
+  if pending and pending.id == 'walk_to' and type(pending.payload) == 'table' then
+    local at = pending.payload.dest
+    local here = (snapshot.player or {}).position
+    local gap = at and here and util.distance(here, at) or nil
+    if gap and gap <= M.WALK_DONE and (self.time - (pending.pushedAt or 0)) >= 1 then
+      -- Not on the FIRST tick near it: the executor activates what was tapped (the door, the
+      -- person) on the frame after it arrives, and a new plan that no longer carries the
+      -- activate would drop it. Staying near for a moment means that frame has come and gone.
+      pending.nearSince = pending.nearSince or self.time
+    else
+      pending.nearSince = nil
+    end
+    if pending.nearSince and (self.time - pending.nearSince) >= M.WALK_DONE_GRACE then
+      self.directives:pop()
+      self:logLine(('Arrived (%s)'):format(tostring(pending.payload.label or 'walk')), 'info')
+      pending = self.directives:peek(self.time)
+    end
+  end
   local chosen, row
   local emergency = (natural == 'survive' or natural == 'flee')
   if self.mode == 'manual' then

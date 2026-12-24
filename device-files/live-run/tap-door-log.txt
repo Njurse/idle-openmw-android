@@ -1,0 +1,13 @@
+ I] L@0x1[mw: dev command -> tapdoor
+ I] L@0x1[mw: tapdoor -> in_c_door_wood_square at 370,-324,-4
+ I] L@0x1[mw: Tap door approach 257,-210,2 (tag=r160#5 tried=25 reachable=9)
+ I] L@0x1[mw: Tap: (0.000, 0.000) -> enter 
+ I] L@0x1[mw: tapdoor verb -> true
+ I] L@0x1[mw: exec: No route to move (arrived (dest 257,-210,2, here 297,-132,1, gap 87.879317696822))
+ I] L@0x1[mw: exec: Approaching enter
+ I] L@0x1[mw: dev command -> tapdoor
+ I] L@0x1[mw: tapdoor -> ex_common_door_01 at 2380,-56032,1584
+ I] L@0x1[mw: Tap door approach 2420,-56198,1477 (tag=r130#4 tried=25 reachable=11)
+ I] L@0x1[mw: Tap: (0.000, 0.000) -> enter 
+ I] L@0x1[mw: tapdoor verb -> true
+ I] L@0x1[mw: exec: Approaching enter

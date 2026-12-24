@@ -270,6 +270,45 @@ describe('idle.director', function()
     end)
   end)
 
+  describe('tap-to-move orders end', function()
+    local function ordered(position)
+      local d = newDirector()
+      local state = states.warrior({ position = position })
+      local world = worlds.empty()
+      d:pushDirective('walk_to', { kind = 'walk', dest = { x = 1000, y = 0, z = 0 }, label = 'walk' })
+      return d, state, world
+    end
+
+    it('keeps the order while the character is still on the way', function()
+      local d, state, world = ordered({ x = 0, y = 0, z = 0 })
+      d:tick(2, snapshot(state, world))
+      d:tick(2, snapshot(state, world))
+      assert.equals('walk_to', d.goal)
+      assert.is_not_nil(d:currentDirective())
+    end)
+
+    it('drops the order once the character is there, and plays on', function()
+      local d, state, world = ordered({ x = 950, y = 0, z = 0 })
+      d:tick(2, snapshot(state, world))
+      d:tick(2, snapshot(state, world))
+      assert.is_not_nil(d:currentDirective(), 'not on the first tick near it: the activate must get its frame')
+      d:tick(2, snapshot(state, world))
+      d:tick(2, snapshot(state, world))
+      assert.is_nil(d:currentDirective())
+      assert.not_equals('walk_to', d.goal)
+    end)
+
+    it('drops the order when the cell changes: the coordinates belong to another place', function()
+      local d, state, world = ordered({ x = 0, y = 0, z = 0 })
+      state.cell = { name = 'Pelagiad, Halfway Tavern', isExterior = false }
+      d:tick(2, snapshot(state, world))
+      assert.is_not_nil(d:currentDirective())
+      state.cell = { name = 'Pelagiad', isExterior = true }
+      d:tick(2, snapshot(state, world))
+      assert.is_nil(d:currentDirective())
+    end)
+  end)
+
   describe('goal hysteresis', function()
     local ranked = {
       { id = 'quest', score = 0.10, need = 0.5 },

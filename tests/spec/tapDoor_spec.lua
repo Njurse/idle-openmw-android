@@ -54,4 +54,69 @@ describe('idle.tapDoor', function()
     local chosen = tapDoor.choose({ x = 0, y = 0, z = 0 }, nil, { { position = 'nope' }, door('ok', 10, 0) })
     assert.equals('ok', chosen.id)
   end)
+  describe('where to stand', function()
+    -- a navmesh where the area x < 0 is a wall: nothing snaps there, everything else is ground
+    local function nav(blocked)
+      return {
+        snap = function(p)
+          if blocked(p) then return nil end
+          return { x = p.x, y = p.y, z = p.z }
+        end,
+        findPath = function(from, to)
+          if blocked(to) then return false, nil end
+          return true, { { x = to.x, y = to.y, z = to.z } }
+        end,
+      }
+    end
+
+    it('generates candidates all within reach of the door, front first', function()
+      local points = tapDoor.approachPoints({ x = 0, y = 0, z = 0 }, 0)
+      assert.is_true(#points >= 8)
+      assert.is_true(points[1].y > 0, 'yaw 0 faces +y, the front is first')
+      for _, p in ipairs(points) do
+        assert.is_true(math.sqrt(p.x * p.x + p.y * p.y) <= tapDoor.REACH)
+      end
+    end)
+
+    it('skips standing points inside the wall and takes a reachable one', function()
+      -- the door is at the origin; the player is behind it at y = -300, and y < 0 is the building
+      local result = tapDoor.resolveApproach({ position = { x = 0, y = 0, z = 0 }, yaw = 0 },
+        { x = 0, y = 300, z = 0 }, nav(function(p) return p.y < -20 end))
+      assert.is_not_nil(result.point)
+      assert.is_true(result.point.y > -20, 'not in the wall')
+      assert.is_true(result.reachable >= 1)
+    end)
+
+    it('takes the shortest walk among the reachable points', function()
+      local result = tapDoor.resolveApproach({ position = { x = 0, y = 0, z = 0 }, yaw = 0 },
+        { x = 900, y = 0, z = 0 }, nav(function() return false end))
+      assert.is_true(result.point.x > 0, 'the side of the door facing the player')
+    end)
+
+    it('reports no reachable approach rather than a wall point', function()
+      local result = tapDoor.resolveApproach({ position = { x = 0, y = 0, z = 0 }, yaw = 0 },
+        { x = 500, y = 0, z = 0 }, nav(function() return true end))
+      assert.is_nil(result.point)
+      assert.equals('no reachable approach', result.reason)
+    end)
+
+    it('rejects a point the navmesh had to drag out of a wall', function()
+      local dragged = {
+        snap = function(p) return { x = p.x + 500, y = p.y, z = p.z } end,
+        findPath = function() return true, {} end,
+      }
+      local result = tapDoor.resolveApproach({ position = { x = 0, y = 0, z = 0 } },
+        { x = 500, y = 0, z = 0 }, dragged)
+      assert.is_nil(result.point)
+    end)
+
+    it('aim() rewrites the intent destination', function()
+      local intent = { kind = 'enter', dest = { x = -50, y = -50, z = 0 } }
+      local ok = tapDoor.aim(intent, { position = { x = 0, y = 0, z = 0 }, yaw = 0 },
+        { x = 0, y = 400, z = 0 }, nav(function(p) return p.y < -20 end))
+      assert.is_true(ok)
+      assert.is_true(intent.dest.y > -20)
+      assert.is_not_nil(intent.approachTag)
+    end)
+  end)
 end)

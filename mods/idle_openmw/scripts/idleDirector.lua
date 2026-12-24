@@ -647,6 +647,8 @@ local function everyFrames(store, key, frames)
   return true
 end
 
+local doorRows, doorYaw -- defined with the tap handlers below
+
 local function pollDevCommand()
   -- frame-counted, not dt-accumulated: see everyFrames
   if not everyFrames(state, 'devTick', 30) then return end
@@ -745,6 +747,68 @@ local function pollDevCommand()
     local dest = { x = tonumber(x), y = tonumber(y), z = tonumber(z) or 0 }
     state.executor:submit({ { type = 'move', dest = dest } })
     print(('idle-openmw: walk -> %.0f, %.0f, %.0f'):format(dest.x, dest.y, dest.z))
+  elseif command.verb == 'act' then
+    -- `act NAME`: run one of the UI actions (go_out, cancel, talk_nearest, ...) without a tap
+    local name = (command.text or ''):match('^(%S+)')
+    local ok, message = state.devAct and state.devAct(name)
+    print(('idle-openmw: act %s -> %s %s'):format(tostring(name), tostring(ok), tostring(message or '')))
+  elseif command.verb == 'tapdoor' then
+    -- `tapdoor [N]`: tap the wall beside the Nth-nearest door (1 = nearest), as the HUD would
+    local index = tonumber((command.text or ''):match('^(%d+)')) or 1
+    local from = state.snapshot and state.snapshot.player and state.snapshot.player.position
+    local rows = doorRows()
+    if not from or #rows == 0 then print('idle-openmw: tapdoor: no doors in reach'); return end
+    table.sort(rows, function(a, b)
+      return (a.position.x - from.x) ^ 2 + (a.position.y - from.y) ^ 2
+        < (b.position.x - from.x) ^ 2 + (b.position.y - from.y) ^ 2
+    end)
+    local row = rows[math.min(index, #rows)]
+    print(('idle-openmw: tapdoor -> %s at %.0f,%.0f,%.0f'):format(
+      tostring(row.id), row.position.x, row.position.y, row.position.z))
+    local acted = state.walkToPick({ hit = true, kind = 'world', structure = true,
+      position = { x = row.position.x, y = row.position.y, z = row.position.z + 120 },
+      distance = 0 })
+    print('idle-openmw: tapdoor verb -> ' .. tostring(acted))
+  elseif command.verb == 'doors' then
+    -- Survey the doors in reach and say, for each, whether a walk to it can work: the raw
+    -- findPath status to the door itself, whether its spot is on the navmesh, and which
+    -- standing point scripts/idle/tapDoor.lua:resolveApproach picks. This is how "the walk to
+    -- the door kept failing" gets a cause instead of a guess.
+    local port = makeNavPort()
+    local snapshotPlayer = state.snapshot and state.snapshot.player
+    local from = snapshotPlayer and snapshotPlayer.position
+    if not (port and from) then
+      print('idle-openmw: doors needs a navmesh and a player position')
+      return
+    end
+    local nearbyApi = engine.nearby()
+    local rows = doorRows()
+    table.sort(rows, function(a, b)
+      local da = (a.position.x - from.x) ^ 2 + (a.position.y - from.y) ^ 2
+      local db = (b.position.x - from.x) ^ 2 + (b.position.y - from.y) ^ 2
+      return da < db
+    end)
+    for i, row in ipairs(rows) do
+      if i > 6 then break end
+      local gap = math.sqrt((row.position.x - from.x) ^ 2 + (row.position.y - from.y) ^ 2)
+      local direct = port.findPath(from, row.position, { tolerance = 32 })
+      local snapped = port.snap(row.position)
+      local drift = snapped and math.sqrt((snapped.x - row.position.x) ^ 2 + (snapped.y - row.position.y) ^ 2)
+      local result = tapDoorMod.resolveApproach(row, from, port)
+      print(('idle-openmw: door %s at %.0f,%.0f,%.0f yaw=%s gap=%.0f locked=%s teleport=%s'):format(
+        tostring(row.id), row.position.x, row.position.y, row.position.z,
+        row.yaw and ('%.2f'):format(row.yaw) or 'nil', gap, tostring(row.locked), tostring(row.isTeleport)))
+      print(('idle-openmw: door %s direct-path=%s door-on-navmesh=%s snap-drift=%s'):format(
+        tostring(row.id), tostring(direct), tostring(snapped ~= nil),
+        drift and ('%.0f'):format(drift) or 'n/a'))
+      print(('idle-openmw: door %s approach=%s tag=%s tried=%s reachable=%s path=%s'):format(
+        tostring(row.id),
+        result.point and ('%.0f,%.0f,%.0f'):format(result.point.x, result.point.y, result.point.z)
+          or ('none (' .. tostring(result.reason) .. ')'),
+        tostring(result.tag), tostring(result.tried), tostring(result.reachable),
+        result.length and ('%.0f'):format(result.length) or 'n/a'))
+    end
+    print(('idle-openmw: doors surveyed %d (api=%s)'):format(#rows, tostring(nearbyApi ~= nil)))
   elseif command.verb == 'probe' then
     -- live checks of engine assumptions (scripts/runtime/probe.lua); each undoes its own writes
     local probe = require('scripts.runtime.probe')
@@ -1919,7 +1983,14 @@ end
 --- Keeping the pick here (not in portraitUI) means the UI stays a renderer and
 --- the engine maths stays in the runtime (docs/tap-to-move.md).
 --- The doors in reach as plain rows (position/lock/teleport read defensively: engine values are userdata).
-local function nearbyDoors()
+function doorYaw(door)
+  local yaw
+  pcall(function() yaw = door.rotation:getYaw() end)
+  if type(yaw) ~= 'number' then pcall(function() yaw = door.rotation.z end) end
+  return type(yaw) == 'number' and yaw or nil
+end
+
+function doorRows()
   local out = {}
   local nearby, types = engine.nearby(), engine.types()
   if not (nearby and nearby.doors) then return out end
@@ -1937,7 +2008,7 @@ local function nearbyDoors()
         if ok then teleport = value end
       end
       out[#out + 1] = { position = { x = p.x, y = p.y, z = p.z }, object = door, id = door.recordId,
-        name = door.recordId, locked = locked, isTeleport = teleport }
+        name = door.recordId, locked = locked, isTeleport = teleport, yaw = doorYaw(door) }
     end
   end)
   return out
@@ -1961,19 +2032,44 @@ function ACTIONS.walk_to(payload)
     end
   end
 
-  local pick = pickAt(nx, ny)
+  return state.walkToPick(pickAt(nx, ny), nx, ny)
+end
+
+--- Everything after the raycast: what a pick MEANS, then the walk. `tapdoor` (dev verb) feeds it
+--- a synthetic pick, so the door logic can be driven without a mouse or a line of sight.
+function state.walkToPick(pick, nx, ny)
+  nx, ny = nx or 0, ny or 0
   local player = state.snapshot and state.snapshot.player or nil
   local intent = tapMove.intent(pick, player, state.cfg and state.cfg.ui)
   -- a tap on a house: go to its door, not into its wall (scripts/idle/tapDoor.lua)
   if pick and pick.structure then
-    local viaDoor = tapDoorMod.intent(pick, player, nearbyDoors(), state.cfg and state.cfg.ui)
+    local viaDoor = tapDoorMod.intent(pick, player, doorRows(), state.cfg and state.cfg.ui)
     if viaDoor then intent = viaDoor end
+  end
+  -- Where to STAND for a door: the 96-unit standoff along the line to the player is often inside
+  -- the wall or off the navmesh, which is why the walk to a door kept failing. Pick a reachable
+  -- point in front of it instead (scripts/idle/tapDoor.lua:resolveApproach).
+  local doorRow = intent.door
+  if not doorRow and intent.target and intent.target.kind == 'door' and util.isObject(intent.target.object) then
+    local at = intent.target.position
+    doorRow = { position = at, yaw = doorYaw(intent.target.object) }
+  end
+  if doorRow and not intent.locked and player and player.position then
+    local replaced, found = tapDoorMod.aim(intent, doorRow, player.position, makeNavPort())
+    print(('idle-openmw: Tap door approach %s (tag=%s tried=%s reachable=%s%s)'):format(
+      replaced and ('%.0f,%.0f,%.0f'):format(intent.dest.x, intent.dest.y, intent.dest.z) or 'kept the standoff',
+      tostring(found.tag), tostring(found.tried), tostring(found.reachable),
+      replaced and '' or (', ' .. tostring(found.reason))))
   end
   print(('idle-openmw: Tap: (%.3f, %.3f) -> %s %s'):format(nx, ny, tostring(intent.kind), tostring(intent.reason or '')))
 
   if intent.kind == 'none' then
     state.director:logLine('Tap: ' .. tostring(intent.reason or 'nothing there'), 'info')
     return false
+  end
+  -- an explicit order beats the executor's memory of having given up near there
+  if state.executor and intent.dest and state.executor.forgetUnreachable then
+    pcall(function() state.executor:forgetUnreachable(intent.dest) end)
   end
   state.director:pushDirective('walk_to', intent)
   state.director:logLine('Tap: ' .. tapMove.describe(intent), 'info')
@@ -2060,6 +2156,8 @@ local function act(action, payload)
   end
   return result ~= false, message
 end
+
+state.devAct = function(name) return act(name, {}) end
 
 -- ---------------------------------------------------------------------------
 -- handlers

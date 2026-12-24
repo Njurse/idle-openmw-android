@@ -133,6 +133,26 @@ function M.remember(list, dest, now, ttl)
   return list
 end
 
+--- Forget every remembered give-up within `radius` of `dest` (default: the block radius).
+--- An explicit order from the player outranks the executor's earlier failure: without this a tap on
+--- a door near a place the character once gave up on was silently dropped by the director, which
+--- fell through to some other goal. Returns how many entries were forgotten.
+function M.forget(list, dest, radius)
+  if type(list) ~= 'table' or not dest then return 0 end
+  radius = radius or M.DEFAULTS.blockRadius
+  local removed, i = 0, 1
+  while i <= #list do
+    local gap = util.distance(list[i], dest)
+    if gap and gap <= radius then
+      table.remove(list, i)
+      removed = removed + 1
+    else
+      i = i + 1
+    end
+  end
+  return removed
+end
+
 --- The entries still in force at `now`, as plain {x,y,z} points (the shape the snapshot carries).
 --- Prunes `list` in place.
 function M.active(list, now)

@@ -43,6 +43,17 @@ function M.install(Executor)
     return safeCall(function() return health(object).current end)
   end
 
+  --- Fatigue of an actor object as a plain number, or nil.
+  --- Bare hands do not hurt HEALTH: hand-to-hand damages fatigue (and only a knocked-down target
+  --- takes health damage), so a fist fight read through health alone looks like every blow missed.
+  function Executor:_fatigueOf(object)
+    local types = self.env.types
+    local stats = types and types.Actor and types.Actor.stats
+    local fatigue = stats and stats.dynamic and stats.dynamic.fatigue
+    if type(fatigue) ~= 'function' or object == nil then return nil end
+    return safeCall(function() return fatigue(object).current end)
+  end
+
   function Executor:_healthFractionOfSelf()
     local types = self.env.types
     local stats = types and types.Actor and types.Actor.stats
@@ -108,6 +119,16 @@ function M.install(Executor)
 
     local target = combat.target or {}
     local object = target.object
+    -- A dead target ends the fight at once: the drive would otherwise keep circling and swinging at
+    -- a corpse until the director's next tick dropped the attack. Say so, so a run shows the kill.
+    local isDead = self.env.types and self.env.types.Actor and self.env.types.Actor.isDead
+    if object ~= nil and type(isDead) == 'function' and safeCall(isDead, object) == true then
+      self:log(('Defeated %s (%d swings, %d landed)'):format(
+        tostring(combat.id), combat.swings or 0, combat.landed or 0), 'good')
+      self.applied.kills = (self.applied.kills or 0) + 1
+      self:_combatEnd()
+      return false
+    end
     local here = pos(self_) or { x = 0, y = 0, z = 0 }
     local there = pos(object, target.position)
     if not there then return false end
@@ -143,6 +164,7 @@ function M.install(Executor)
       combat.swings = combat.swings + 1
       self.applied.attacks = (self.applied.attacks or 0) + 1
       combat.hpBefore = combat.hpAfterLast or self:_healthOf(object)
+      combat.fatBefore = combat.fatAfterLast or self:_fatigueOf(object)
       combat.pendingCheck = now + 1.0
       self:log(('Swing %d at %s (target health %s, dist %.0f dz %.0f yawErr %.2f reach %.0f)'):format(
         combat.swings, tostring(combat.id), tostring(combat.hpBefore), aim.distance, aim.verticalDistance,
@@ -158,8 +180,17 @@ function M.install(Executor)
     if out.kiteStarted then self:log('Kite: stepping back', 'info') end
     if combat.pendingCheck and now >= combat.pendingCheck then
       local after = self:_healthOf(object)
+      local fatAfter = self:_fatigueOf(object)
       combat.hpAfterLast = after
-      self:log(('Swing result: target health %s -> %s'):format(tostring(combat.hpBefore), tostring(after)), 'info')
+      combat.fatAfterLast = fatAfter
+      local landed = (type(after) == 'number' and type(combat.hpBefore) == 'number' and after < combat.hpBefore)
+        or (type(fatAfter) == 'number' and type(combat.fatBefore) == 'number' and fatAfter <= combat.fatBefore - 1.5)
+      if landed then combat.landed = (combat.landed or 0) + 1 end
+      self:log(('Swing result: target health %s -> %s, fatigue %s -> %s (%s; %d of %d landed)'):format(
+        tostring(combat.hpBefore), tostring(after),
+        tostring(combat.fatBefore and ('%.0f'):format(combat.fatBefore)),
+        tostring(fatAfter and ('%.0f'):format(fatAfter)),
+        landed and 'HIT' or 'miss', combat.landed or 0, combat.swings), 'info')
       combat.pendingCheck = nil
     end
     return true

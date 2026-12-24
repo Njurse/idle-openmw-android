@@ -702,6 +702,50 @@ describe('runtime.openmw adapter', function()
       end)
     end)
 
+    it('stops re-pathing toward a nearby enemy and hands the fight to the combat drive', function()
+      -- The live death: goal=fight, a creature biting, and the executor stuck in the retry /
+      -- sidestep cycle of a walk that could not finish -- no swing for 70 s.
+      withEnv(ACTION_SPEC, function(env)
+        local ex = executorMod.new(env, cfg, {})
+        local here = env.self.position or { x = 0, y = 0, z = 0 }
+        local near = { id = 'crab', object = { position = { x = here.x, y = here.y + 300, z = here.z } } }
+        local cancelled = 0
+        ex.isMoving = function() return true end
+        ex._cancelMove = function() cancelled = cancelled + 1; ex.rec = nil end
+        ex.rec = { mode = 'route' }
+        ex.queue = { { type = 'activate', kind = 'attack', target = near } }
+        ex:update(0.05, 1)
+        assert.equals(1, cancelled, 'the failing walk is dropped')
+
+        -- a far enemy keeps its walk: the hand-over is for a creature already on top of us
+        local far = { id = 'crab', object = { position = { x = here.x, y = here.y + 3000, z = here.z } } }
+        cancelled = 0
+        ex.rec = { mode = 'route' }
+        ex.queue = { { type = 'activate', kind = 'attack', target = far } }
+        ex:update(0.05, 2)
+        assert.equals(0, cancelled)
+      end)
+    end)
+
+    it('ends the fight and reports the kill when the target dies', function()
+      withEnv(ACTION_SPEC, function(env)
+        local ex = executorMod.new(env, cfg, {})
+        local here = env.self.position or { x = 0, y = 0, z = 0 }
+        local creature = { id = 'crab', object = { recordId = 'mudcrab',
+          position = { x = here.x, y = here.y + 100, z = here.z } } }
+        ex:_execute({ type = 'activate', kind = 'attack', target = creature }, 0)
+        assert.is_not_nil(ex.combat)
+        local dead = false
+        env.types.Actor.isDead = function() return dead end
+        ex:_combatStep(0.05, 0.1)
+        assert.is_not_nil(ex.combat, 'alive: still fighting')
+        dead = true
+        ex:_combatStep(0.05, 0.2)
+        assert.is_nil(ex.combat, 'a corpse ends the fight')
+        assert.equals(1, ex.applied.kills)
+      end)
+    end)
+
     it('attacks by swinging rather than by activating the target', function()
       withEnv(ACTION_SPEC, function(env)
         local ex = executorMod.new(env, cfg, {})

@@ -63,6 +63,11 @@ function M.install(Executor)
     return drift == nil or drift >= slack
   end
 
+  --- The player ordered a walk here: drop earlier give-ups near it so the order is tried.
+  function Executor:forgetUnreachable(dest)
+    return pathRetry.forget(self.unreachable, dest)
+  end
+
   function Executor:unreachableList(now)
     return pathRetry.active(self.unreachable, now or 0)
   end

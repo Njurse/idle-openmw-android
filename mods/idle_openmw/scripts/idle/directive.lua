@@ -96,6 +96,16 @@ function Queue:pop()
   return table.remove(self.items, 1)
 end
 
+--- Drop every entry the predicate accepts. Returns how many went.
+function Queue:removeWhere(predicate)
+  local kept, removed = {}, 0
+  for _, entry in ipairs(self.items) do
+    if predicate(entry) then removed = removed + 1 else kept[#kept + 1] = entry end
+  end
+  self.items = kept
+  return removed
+end
+
 function Queue:clear()
   self.items = {}
   return self

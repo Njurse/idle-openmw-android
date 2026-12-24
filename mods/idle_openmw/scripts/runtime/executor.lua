@@ -1031,6 +1031,27 @@ end
 function Executor:update(dt, now)
   now = now or 0
 
+  -- 0. A walk TOWARD AN ENEMY that keeps failing (a ledge, a boulder, a different level) while the
+  -- enemy is already close is the worst place to keep pathing: the retry/sidestep cycle owns the
+  -- controls, `_combatStep` yields to any walk, and the creature bites a character that is busy
+  -- re-aiming (measured live: hp fell 0.67 -> 0.07 over 70 s with goal=fight and no swing). Let the
+  -- combat drive close in with straight steering instead; it knows how to approach.
+  if self.rec and self:isMoving() then
+    local head = self.queue[1]
+    if head and head.type == 'activate' and head.kind == 'attack' and head.target then
+      local target = head.target
+      local live = nil
+      pcall(function() live = (target.object and target.object.position) or target.position end)
+      local here = self.env.self and self.env.self.position
+      local gap = live and here and util.distance(here, live) or nil
+      if gap and gap <= ((self.cfg.behaviour or {}).fightHandoverRange or 450) then
+        self:_cancelMove()
+        self:log(('Walk to %s keeps failing; fighting from here (%.0f away)'):format(
+          tostring(target.name or target.id or 'the enemy'), gap), 'info')
+      end
+    end
+  end
+
   -- 1. drain the queue while nothing is blocking on movement
   if not self:isMoving() then
     local guard = 0
