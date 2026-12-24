@@ -33,6 +33,7 @@ local guardianMod = require('scripts.idle.guardian')
 local settlementMod = require('scripts.idle.settlement')
 local cameraMod = require('scripts.idle.camera')
 local devVerbs = require('scripts.idle.devVerbs')
+local tapDoorMod = require('scripts.idle.tapDoor')
 local heartbeatMod = require('scripts.idle.heartbeat')
 local isoFollow = require('scripts.idle.isoFollow')
 local tapMove = require('scripts.idle.tapMove')
@@ -291,6 +292,8 @@ local function pickAt(nx, ny)
     position = { x = hitPos.x, y = hitPos.y, z = hitPos.z },
     distance = math.sqrt(dx * dx + dy * dy + dz * dz),
     kind = classifyPick(result.hitObject, engine.types()),
+    -- terrain has no hitObject; anything else that is not a door/actor/etc is a building or a prop
+    structure = (result.hitObject ~= nil) and classifyPick(result.hitObject, engine.types()) == 'world',
     id = name,
     name = name,
     object = result.hitObject,
@@ -1919,6 +1922,31 @@ end
 --- Tap-to-move. The renderer passes the raw screen point; WE do the raycast.
 --- Keeping the pick here (not in portraitUI) means the UI stays a renderer and
 --- the engine maths stays in the runtime (docs/tap-to-move.md).
+--- The doors in reach as plain rows (position/lock/teleport read defensively: engine values are userdata).
+local function nearbyDoors()
+  local out = {}
+  local nearby, types = engine.nearby(), engine.types()
+  if not (nearby and nearby.doors) then return out end
+  pcall(function()
+    for _, door in ipairs(nearby.doors) do
+      local p = door.position
+      local locked = false
+      if types and types.Lockable and type(types.Lockable.isLocked) == 'function' then
+        local ok, value = pcall(types.Lockable.isLocked, door)
+        locked = ok and value == true
+      end
+      local teleport
+      if types and types.Door and type(types.Door.isTeleport) == 'function' then
+        local ok, value = pcall(types.Door.isTeleport, door)
+        if ok then teleport = value end
+      end
+      out[#out + 1] = { position = { x = p.x, y = p.y, z = p.z }, object = door, id = door.recordId,
+        name = door.recordId, locked = locked, isTeleport = teleport }
+    end
+  end)
+  return out
+end
+
 function ACTIONS.walk_to(payload)
   if not (payload and type(payload.x) == 'number' and type(payload.y) == 'number') then return false end
   if not state.director then return false end
@@ -1940,6 +1968,11 @@ function ACTIONS.walk_to(payload)
   local pick = pickAt(nx, ny)
   local player = state.snapshot and state.snapshot.player or nil
   local intent = tapMove.intent(pick, player, state.cfg and state.cfg.ui)
+  -- a tap on a house: go to its door, not into its wall (scripts/idle/tapDoor.lua)
+  if pick and pick.structure then
+    local viaDoor = tapDoorMod.intent(pick, player, nearbyDoors(), state.cfg and state.cfg.ui)
+    if viaDoor then intent = viaDoor end
+  end
   print(('idle-openmw: Tap: (%.3f, %.3f) -> %s %s'):format(nx, ny, tostring(intent.kind), tostring(intent.reason or '')))
 
   if intent.kind == 'none' then
