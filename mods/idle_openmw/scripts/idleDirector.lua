@@ -1900,14 +1900,19 @@ function ACTIONS.walk_to(payload)
   local ui = engine.ui()
   if ui and type(ui.screenSize) == 'function' then
     local ok, size = pcall(ui.screenSize)
-    if ok and type(size) == 'table' and type(size.x) == 'number' and size.x > 0 and size.y > 0 then
-      nx, ny = payload.x / size.x, payload.y / size.y
+    -- Vector2 is userdata on 0.51+, so `type(size) == 'table'` was always false and the tap
+    -- point reached the raycast as raw pixels instead of 0..1
+    local sx, sy = nil, nil
+    if ok and size then pcall(function() sx, sy = size.x, size.y end) end
+    if type(sx) == 'number' and type(sy) == 'number' and sx > 0 and sy > 0 then
+      nx, ny = payload.x / sx, payload.y / sy
     end
   end
 
   local pick = pickAt(nx, ny)
   local player = state.snapshot and state.snapshot.player or nil
   local intent = tapMove.intent(pick, player, state.cfg and state.cfg.ui)
+  print(('idle-openmw: Tap: (%.3f, %.3f) -> %s %s'):format(nx, ny, tostring(intent.kind), tostring(intent.reason or '')))
 
   if intent.kind == 'none' then
     state.director:logLine('Tap: ' .. tostring(intent.reason or 'nothing there'), 'info')
