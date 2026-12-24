@@ -37,6 +37,8 @@
 --   { type = 'useItem', tag = 'healing'|'magicka'|'fatigue' }
 --   { type = 'rest',   hours = n }
 --   { type = 'train',  skill = <skillId> }
+--   { type = 'equip',  id = <recordId>, slot = <slotName> }  (gear goal)
+--   { type = 'levelUp', plan = { { attribute, gain, from, to }, ... } }  (after a rest)
 --   { type = 'wander', radius = n }
 --
 -- Commands are an ORDERED intent list: e.g. [move, activate] means "walk there,
@@ -47,7 +49,17 @@ local rngMod = require('scripts.idle.rng')
 local configMod = require('scripts.idle.config')
 local classPriorities = require('scripts.idle.classPriorities')
 local statCrunch = require('scripts.idle.statCrunch')
+local progression = require('scripts.idle.progression')
+local gear = require('scripts.idle.gear')
+local questLog = require('scripts.idle.questLog')
+local notifyMod = require('scripts.idle.notify')
+
+local GEAR_RETRY_SECONDS = 300       -- sim seconds before gear that did not stick is tried again
+local LEVEL_UP_RETRY_SECONDS = 600   -- sim seconds before a level-up that did not land is retried
 local goalScoring = require('scripts.idle.goalScoring')
+local townSeek = require('scripts.idle.townSeek')
+local pathRetry = require('scripts.idle.pathRetry')
+townSeek.install(goalScoring)
 local economy = require('scripts.idle.economy')
 local dialogue = require('scripts.idle.dialogue')
 local directive = require('scripts.idle.directive')
@@ -216,6 +228,15 @@ function M.planCommands(goalId, statView, world, snapshot, cfg, ctx)
     local move = moveToEntity(world, 'rest', false)
     if move then commands[#commands + 1] = move end
     commands[#commands + 1] = { type = 'rest', hours = cfg.thresholds.restHours }
+    -- sleep is when Morrowind levels you (see scripts/idle/progression.lua)
+    if ctx.levelUp and #ctx.levelUp > 0 then
+      commands[#commands + 1] = { type = 'levelUp', plan = ctx.levelUp }
+    end
+
+  elseif goalId == 'gear' then
+    for _, pick in ipairs(statView.gearPlan or {}) do
+      commands[#commands + 1] = { type = 'equip', id = pick.id, slot = pick.slot }
+    end
 
   elseif goalId == 'train' then
     moveThenActivate('trainer', 'trainer', false)
@@ -260,6 +281,10 @@ function M.planCommands(goalId, statView, world, snapshot, cfg, ctx)
         commands[#commands + 1] = { type = 'wander', radius = 3000 }
       end
     end
+
+  elseif goalId == 'seek_town' then
+    -- out in the wild: hop toward the nearest town (scripts/idle/townSeek.lua)
+    for _, command in ipairs(townSeek.commands(world)) do commands[#commands + 1] = command end
 
   elseif goalId == 'idle' then
     commands[#commands + 1] = { type = 'stop' }
@@ -313,6 +338,10 @@ function M.new(opts)
     lastDecisionAt = -math.huge,
     currentGoalAt = -math.huge,
     memory = dialogue.newMemory(),
+    progress = progression.new(),
+    questLog = questLog.new(),
+    gearPins = gear.newPins(),
+    notifications = notifyMod.new(),
     dialogueEvents = {},
     -- Development trace: every decision, with its numbers (scripts/idle/trace.lua).
     trace = traceMod.new(400),
@@ -410,6 +439,34 @@ function Director:logLine(message, level)
   return self.log:add(message, level or 'info', self.time)
 end
 
+--- Turn quest changes into log lines and notifications, and flag a stalled story once.
+--- A quest reads as nothing but its id here (the engine gives no display name to a player script).
+function Director:_watchQuests(quests)
+  if type(quests) ~= 'table' then return end
+  for _, event in ipairs(questLog.observe(self.questLog, quests, self.time)) do
+    local text
+    if event.kind == 'started' then text = ('Quest started: %s'):format(event.id)
+    elseif event.kind == 'advanced' then text = ('Quest %s: stage %s -> %s'):format(event.id, tostring(event.from), tostring(event.to))
+    else text = ('Quest finished: %s'):format(event.id) end
+    self:logLine(text, 'good')
+    self.notifications:push(notifyMod.KIND.milestone, text, nil,
+      event.kind == 'finished' and 'notable' or 'info', self.time)
+  end
+  local stuck = questLog.checkStalled(self.questLog, self.time)
+  if stuck then
+    local text = ('No quest progress for a while (open: %s, stage %s)'):format(stuck.id, tostring(stuck.stage))
+    self:logLine(text, 'warn')
+    self.notifications:push(notifyMod.KIND.milestone, text, 'Point the character at the next lead.', 'notable', self.time)
+  end
+end
+
+--- The runtime tells us about equips it made by itself (a weapon drawn for a fight), so they are
+--- not mistaken for the player's choice.
+function Director:noteAutoEquip(slot, id) gear.expect(self.gearPins, slot, id) end
+
+--- Things worth telling the player since the last call (the runtime decides how to show them).
+function Director:drainNotifications() return self.notifications:drain() end
+
 --- One decision cycle. May be called at any rate; it throttles internally.
 function Director:tick(dt, snapshot)
   dt = dt or 0
@@ -418,7 +475,32 @@ function Director:tick(dt, snapshot)
   self.counters.ticks = self.counters.ticks + 1
 
   local view = statCrunch.compute(snapshot.player or {}, self.classDef)
+  -- Count skill increases and decide whether a level-up is banked. This replaces
+  -- statCrunch's levelProgress guess, which assumed a 0..1 fraction the engine does
+  -- not report (the counters are not exposed to Lua at all).
+  progression.observe(self.progress, snapshot.player, self.classDef)
+  -- After a level-up is sent, give it time to land before asking for another sleep. If it
+  -- never lands (advisory mode, or a level the engine will not let a script set), the
+  -- character must not rest forever waiting for it.
+  view.levelUpReady = self.time >= (self.levelUpRetryAt or 0)
+    and progression.isReady(self.progress, self.cfg.behaviour and self.cfg.behaviour.skillIncreasesPerLevel)
+  view.readyToLevel = view.levelUpReady
+  self.levelUpPlan = view.levelUpReady
+    and progression.planLevelUp(self.progress, (snapshot.player or {}).attributes, self.classDef)
+    or nil
+  -- Better gear carried than worn? Not retried for a while after it is sent, so an item the
+  -- engine refuses cannot keep the character swapping forever.
+  -- Whatever the player puts on the character stays on: a slot that changed without us asking
+  -- is pinned and the picker leaves it alone (scripts/idle/gear.lua).
+  for _, slot in ipairs(gear.observePins(self.gearPins, (snapshot.player or {}).inventory)) do
+    self:logLine(('Keeping your choice in %s'):format(slot), 'info')
+  end
+  view.gearPlan = self.time >= (self.gearRetryAt or 0)
+    and gear.plan((snapshot.player or {}).inventory, (snapshot.player or {}).skills, nil, self.gearPins.pinned) or nil
+  self:_watchQuests((snapshot.player or {}).quests)
+  view.questMomentum = questLog.momentum(self.questLog, self.time)
   local world = snapshot.world or {}
+  world.town = townSeek.assess(snapshot.player, self.cfg, world)
   self.view = view
   self.snapshot = snapshot
 
@@ -474,11 +556,22 @@ function Director:tick(dt, snapshot)
   local ctx = {
     classDef = self.classDef,
     desired = self.desired,
+    levelUp = self.levelUpPlan,
     -- The directive in force, so a goal whose behaviour depends on it (walk_to)
     -- can read it (scripts/idle/tapMove.lua).
     directive = pending,
   }
-  local commands = M.planCommands(chosen, view, world, snapshot, self.cfg, ctx)
+  -- A plan that begins by walking somewhere the executor just gave up on is no plan: treat it as
+  -- empty so the fall-through below picks another goal (scripts/idle/pathRetry.lua).
+  local function plan(goalId)
+    local planned = M.planCommands(goalId, view, world, snapshot, self.cfg, ctx)
+    if pathRetry.blocksCommands(planned, world.unreachable) then
+      self.counters.unreachableSkips = (self.counters.unreachableSkips or 0) + 1
+      return {}
+    end
+    return planned
+  end
+  local commands = plan(chosen)
 
   -- FALL THROUGH when the chosen goal cannot act.
   --
@@ -489,7 +582,7 @@ function Director:tick(dt, snapshot)
   if #commands == 0 and not PASSIVE_GOALS[chosen] then
     for _, entry in ipairs(self.ranked or {}) do
       if entry.id ~= chosen and not PASSIVE_GOALS[entry.id] then
-        local alternative = M.planCommands(entry.id, view, world, snapshot, self.cfg, ctx)
+        local alternative = plan(entry.id)
         if #alternative > 0 then
           -- the arrow is built as bytes: a literal one in source is the exact mangling
           -- the repo's ASCII policy exists to prevent (AGENTS.md, tools/dev/check_ascii.py)
@@ -515,6 +608,13 @@ function Director:tick(dt, snapshot)
   end
 
   self.commands = commands
+  for _, command in ipairs(commands) do
+    if command.type == 'levelUp' then self.levelUpRetryAt = self.time + LEVEL_UP_RETRY_SECONDS end
+    if command.type == 'equip' then
+      self.gearRetryAt = self.time + GEAR_RETRY_SECONDS
+      if command.slot then gear.expect(self.gearPins, command.slot, command.id) end
+    end
+  end
   self.counters.commands = self.counters.commands + #commands
 
   -- Trace the transition (not every tick): this is the timeline you read when a
@@ -632,6 +732,9 @@ function Director:serialize(now)
     gold = self.gold,
     rngState = self.rng:getState(),
     memory = self.memory:serialize(),
+    progress = progression.serialize(self.progress),
+    questLog = questLog.serialize(self.questLog),
+    pinnedSlots = gear.serializePins(self.gearPins),
     visited = self.visited,
     counters = util.copy(self.counters),
     lastSeen = now,
@@ -648,6 +751,9 @@ function Director:load(data)
   self.counters = data.counters or self.counters
   if data.rngState then self.rng:setState(data.rngState) end
   if data.memory then self.memory:load(data.memory) end
+  if data.progress then progression.load(self.progress, data.progress) end
+  if data.pinnedSlots then gear.loadPins(self.gearPins, data.pinnedSlots) end
+  if data.questLog then questLog.load(self.questLog, data.questLog) end
   if type(data.visited) == 'table' then self.visited = data.visited end
   return self
 end

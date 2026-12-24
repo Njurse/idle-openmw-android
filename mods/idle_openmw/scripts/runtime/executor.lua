@@ -18,6 +18,7 @@ local util = require('scripts.idle.util')
 local rngMod = require('scripts.idle.rng')
 local pathfinder = require('scripts.idle.pathfinder')
 local equipment = require('scripts.idle.equipment')
+local growth = require('scripts.runtime.growth')
 
 local M = {}
 
@@ -38,6 +39,10 @@ local BLOCKING = { move = true, flee = true }
 local Executor = {}
 Executor.__index = Executor
 
+-- Retry/recovery of a failed walk (isMoving, _recover, ...) lives in its own file.
+require('scripts.runtime.moveRecovery').install(Executor)
+local pathRetry = require('scripts.idle.pathRetry')
+
 --- @param env engine facade (scripts/runtime/engine.lua:env)
 --- @param cfg validated config
 --- @param opts { nav?, rng?, onLog? }
@@ -54,7 +59,13 @@ function M.new(env, cfg, opts)
                 equips = 0, drops = 0 },
     route = nil,
   }, Executor)
-  if opts.nav then executor.route = pathfinder.newRoute(opts.nav, cfg) end
+  if opts.nav then
+    executor.route = pathfinder.newRoute(opts.nav, cfg)
+    -- a walk that makes no progress is abandoned (and retried differently) after this long,
+    -- not after the 45 s the generic stuck timeout allows
+    executor.route.stuckSeconds = (cfg.behaviour and cfg.behaviour.moveStuckSeconds)
+      or pathRetry.DEFAULTS.stuckSeconds
+  end
   return executor
 end
 
@@ -67,7 +78,6 @@ end
 
 function Executor:pending() return #self.queue end
 function Executor:peek() return self.queue[1] end
-function Executor:isMoving() return self.route ~= nil and self.route:isActive() end
 
 --- Replace the pending queue with a fresh batch.
 ---
@@ -88,9 +98,15 @@ function Executor:submit(commands)
   for _, command in ipairs(commands or {}) do self.queue[#self.queue + 1] = command end
 
   local head = self.queue[1]
-  if self.route and self.route:isActive() and not (head and BLOCKING[head.type]) then
-    self.route:clear()
-    self:_releaseControls()
+  if self:isMoving() then
+    -- A new walk to somewhere ELSE replaces the one in flight. Without this the old route kept
+    -- running (the queue only drains once it ends), so a goal change could never take effect
+    -- while a route was failing and repathing forever.
+    local sameWalk = head and BLOCKING[head.type] and head.type == 'move'
+      and not self:_moveGoalDiffers(head.dest)
+    if not (head and BLOCKING[head.type] and (head.type ~= 'move' or sameWalk)) then
+      self:_cancelMove()
+    end
   end
   return self
 end
@@ -100,6 +116,7 @@ function Executor:pop() table.remove(self.queue, 1) end
 function Executor:clear()
   self.queue = {}
   if self.route then self.route:clear() end
+  self.rec = nil
   self:_releaseControls()
 end
 
@@ -378,7 +395,9 @@ end
 --- really does restore everything.
 --- Never LOWERS a pool, so a bigger restorative cannot be undone by a smaller one.
 function Executor:_restorePool(kind, fraction)
-  local actor = self:_player()
+  -- WRITING a stat is SelfObject-only: `openmw.self` itself, never `openmw.self.object` (an
+  -- LObject), which throws "Allowed only in local scripts for 'openmw.self'." on assignment.
+  local actor = self.env.self or self:_player()
   local dynamic = self.env.types and self.env.types.Actor and self.env.types.Actor.stats
     and self.env.types.Actor.stats.dynamic
   local stat = safe(dynamic and dynamic[kind], actor)
@@ -414,6 +433,15 @@ function Executor:_findWeapon()
   if not util.isObject(inventory) then return nil, nil end
   local items = safe(function() return inventory.getAll and inventory:getAll() end)
   if not util.isObject(items) then return nil, nil end
+
+  -- A weapon already in hand wins: the gear goal (scripts/idle/gear.lua) chose it on purpose, and
+  -- "dearest in the pack" would quietly undo that choice every time a fight starts.
+  local slots = self.env.types and self.env.types.Actor and self.env.types.Actor.EQUIPMENT_SLOT
+  local worn = safe(function() return self.env.types.Actor.getEquipment(self:_player()) end)
+  local inHand = util.isObject(worn) and slots and worn[slots.CarriedRight] or nil
+  if util.isObject(inHand) then
+    return inHand, safe(function() return inHand.recordId end)
+  end
 
   local total = 0
   pcall(function() total = #items end)
@@ -476,7 +504,7 @@ function Executor:ensureReadyToFight()
     -- Equip unconditionally: `setEquipment` is idempotent, and the stance check above means this
     -- runs once per engagement rather than every tick. NOT reading the slot back keeps us out of
     -- `getEquipment`'s shape, which a GameObject answers as a slot-keyed map.
-    if weaponId then self:equip(weaponId) end
+    if weaponId then self:equip(weaponId, true) end
     local ok, err = pcall(function() types.Actor.setStance(selfObject, STANCE.Weapon) end)
     if ok then
       self.applied.draws = (self.applied.draws or 0) + 1
@@ -555,7 +583,9 @@ function Executor:ensureReadyToFight()
   return false, 'nothing to draw: no weapon carried and no spell known'
 end
 
-function Executor:equip(recordId)
+--- `byUs` marks an equip the mod made on its own (drawing a weapon for a fight), so the director
+--- does not read the resulting change as the player's choice (scripts/idle/gear.lua pins).
+function Executor:equip(recordId, byUs)
   local types = self.env.types
   local actor = self:_player()
   local inventory = self:_inventory()
@@ -574,11 +604,27 @@ function Executor:equip(recordId)
     return false, ('unknown equipment slot %s'):format(tostring(resolved.slot))
   end
 
+  -- `setEquipment` takes the WHOLE outfit, so handing it one slot would strip everything else the
+  -- character wears. Start from what is worn now (slot -> object) and change only this slot.
+  local valid = {}
+  for _, number in pairs(slots) do valid[number] = true end
+  local outfit = {}
+  local worn = safe(function() return types.Actor.getEquipment(actor) end)
+  if util.isObject(worn) then
+    for slot, item in pairs(worn) do
+      if valid[slot] and util.isObject(item) then outfit[slot] = item end
+    end
+  end
+  outfit[slotValue] = object
   -- setEquipment may only be used on self, which is exactly what a PLAYER script has
-  local ok = pcall(function() types.Actor.setEquipment(actor, { [slotValue] = object }) end)
+  local ok = pcall(function() types.Actor.setEquipment(actor, outfit) end)
   if not ok then return false, ('the engine refused to equip %s'):format(tostring(recordId)) end
 
   self.applied.equips = (self.applied.equips or 0) + 1
+  if byUs then
+    self.autoEquipped = self.autoEquipped or {}
+    self.autoEquipped[resolved.slot] = recordId
+  end
   self:log(('Equipped %s (%s)'):format(tostring(recordId), resolved.slot), 'good')
   return true
 end
@@ -693,21 +739,38 @@ function Executor:_execute(command, now)
 
   elseif command.type == 'train' then
     if simulating and command.skill then
-      local actor = self:_player()
-      local stats = self.env.types and self.env.types.NPC and self.env.types.NPC.stats
-        and self.env.types.NPC.stats.skills
-      local stat = safe(stats and stats[command.skill], actor)
-      if util.isObject(stat) then
-        stat.progress = math.min(1, (stat.progress or 0) + 0.2)
+      local gain = self.cfg.behaviour.trainSkillGain or 0.2
+      local ok, earned = growth.trainSkill(self.env, self:_player(), command.skill, gain)
+      if ok then
         local cost = (self.cfg.behaviour.trainGoldPerLevel or 0) * (self.applied.level or 1)
         if cost > 0 then self:_spendGold(cost) end
         self.applied.trains = self.applied.trains + 1
-        self:log(('Trained %s'):format(command.skill), 'good')
+        self:log(earned and ('Trained %s: +1 skill'):format(command.skill)
+          or ('Trained %s'):format(command.skill), 'good')
       else
         self:log(('Cannot train %s'):format(command.skill), 'warn')
       end
     else
       self:log(('Training %s needs a trainer (open the training menu)'):format(tostring(command.skill)), 'warn')
+    end
+
+  elseif command.type == 'equip' then
+    local ok, why = self:equip(command.id)
+    if not ok then self:log(('Could not equip %s: %s'):format(tostring(command.id), tostring(why)), 'warn') end
+
+  elseif command.type == 'levelUp' then
+    -- Morrowind levels you when you sleep after ten skill increases; the director only
+    -- emits this behind a rest. Gated like every other simulated action.
+    local written = simulating and growth.levelUp(self.env, self:_player(), command.plan) or nil
+    if written then
+      self.applied.levelUps = (self.applied.levelUps or 0) + 1
+      local parts = {}
+      for _, pick in ipairs(command.plan or {}) do
+        parts[#parts + 1] = ('%s +%d'):format(pick.attribute, pick.gain or 0)
+      end
+      self:log(('Level up! %s'):format(table.concat(parts, ', ')), 'good')
+    else
+      self:log('Level up is ready (open the level-up menu)', 'warn')
     end
 
   elseif command.type == 'wander' then
@@ -793,12 +856,25 @@ function Executor:_startMove(command, now)
   if not command.dest then return false, 'the command has no destination' end
   local self_ = self.env.self
   if not self_ then return false, 'no openmw.self in the environment' end
-  self.route:setTarget(command.dest, { arriveTolerance = command.arrive })
   local here = self_.position or { x = 0, y = 0, z = 0 }
+  -- somewhere we recently gave up on: refuse at once instead of running the whole retry ladder
+  -- again every director tick (the director sees the same list and picks another goal)
+  if pathRetry.isUnreachable(self:unreachableList(now), command.dest) then
+    return false, 'recently found unreachable'
+  end
+  self:_cancelMove()
+  self:_recoveryBegin(command.dest, command.arrive)
+  self.route:setTarget(command.dest, { arriveTolerance = command.arrive })
   local status = self.route:update(here, now)
   if status.status == 'moving' then return true end
+  if status.status == 'failed' or status.status == 'short' or status.status == 'stuck' then
+    -- retry with a DIFFERENT approach instead of reporting failure outright
+    local started, why = self:_recover(status.status, here, now)
+    if started then return true end
+    return false, why
+  end
   -- do not leave a dead route lingering, or isMoving() would lie
-  self.route:clear()
+  self:_cancelMove()
   -- Carry the NUMBERS. "arrived" while standing thousands of units away is only possible if the
   -- destination we were handed is not where we think it is, and that is invisible otherwise.
   local function at(point)
@@ -850,31 +926,54 @@ function Executor:_openDoorsAhead()
 end
 
 --- Advance movement for this frame (keeps the player walking between decisions).
+--- Steer straight at a point (no path): the shared half of a route step and the straight stage.
+function Executor:_steerAt(here, target)
+  local self_ = self.env.self
+  local yaw, yawSource = yawOf(self_)
+  self.lastYawSource = yawSource
+  local pitch, pitchSource = pitchOf(self_)
+  self.lastPitchSource = pitchSource
+  self:_steer(here, target, yaw, pitch)
+end
+
 function Executor:step(dt, now)
-  if not self.route or not self.route:isActive() then return end
   local self_ = self.env.self
   if not self_ then return end
-  local status = self.route:update(self_.position or { x = 0, y = 0, z = 0 }, now or 0)
+  now = now or 0
+  local here = self_.position or { x = 0, y = 0, z = 0 }
+
+  -- the straight-line stage of a retry has no route behind it
+  if self.rec and self.rec.mode == 'straight' and not (self.route and self.route:isActive()) then
+    self:_recoveryStep(here, now)
+    return
+  end
+  if not self.route or not self.route:isActive() then return end
+  local status = self.route:update(here, now)
+  local retry = self.rec and self.rec.retry
 
   if status.status == 'moving' then
-    local yaw, yawSource = yawOf(self_)
-    self.lastYawSource = yawSource
-    local pitch, pitchSource = pitchOf(self_)
-    self.lastPitchSource = pitchSource
-    self:_steer(self_.position or { x = 0, y = 0, z = 0 }, status.waypoint, yaw, pitch)
+    if retry then retry:observe('moving') end
+    self:_steerAt(here, status.waypoint)
     self:_openDoorsAhead()
   elseif status.status == 'arrived' then
-    self:_releaseControls()
+    if self.rec and self.rec.hop then
+      -- a sidestep landed: now try the real destination again from this new spot
+      if self:_afterHop(here, now) then return end
+      if not self.rec then self:pop() return end
+    end
+    self:_cancelMove()
     self:pop()
-  elseif status.status == 'short' then
-    -- the path ran out while still away from the target: the target is unreachable from here.
-    -- Report the gap instead of pretending we arrived.
+  elseif status.status == 'failed' or status.status == 'short' or status.status == 'stuck' then
     self:_releaseControls()
-    self:log(('Could not reach the destination (stopped %d short)')
-      :format(math.floor(status.distance or 0)), 'warn')
-    self:pop()
-  elseif status.status == 'failed' or status.status == 'stuck' then
-    self:_releaseControls()
+    -- a single failed frame is not a verdict; several in a row, a stall, or a path that ended
+    -- short are: change the approach (snap, straight line, sidestep) and only then give up
+    if retry and not retry:observe(status.status) then return end
+    if self.rec then
+      if self:_recover(status.status, here, now) then return end
+      self:pop()   -- _recover gave up (and said so): this move is over
+      return
+    end
+    self:_cancelMove()
     self:log(('Could not reach the destination (%s)'):format(status.status), 'warn')
     self:pop()
   end
@@ -885,7 +984,7 @@ function Executor:update(dt, now)
   now = now or 0
 
   -- 1. drain the queue while nothing is blocking on movement
-  if not (self.route and self.route:isActive()) then
+  if not self:isMoving() then
     local guard = 0
     while #self.queue > 0 and guard < 32 do
       guard = guard + 1

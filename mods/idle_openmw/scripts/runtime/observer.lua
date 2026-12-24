@@ -15,6 +15,7 @@
 --   types.NPC.classes.record(classId)         -> { specialization, majorSkills, minorSkills, attributes }
 
 local util = require('scripts.idle.util')
+local cellLabel = require('scripts.idle.cellLabel')
 local economy = require('scripts.idle.economy')
 local combat = require('scripts.idle.combat')
 local equipment = require('scripts.idle.equipment')
@@ -118,6 +119,17 @@ local function readEquipped(env, actor)
   return set
 end
 
+--- A weapon's best listed hit (chop, slash or thrust maximum), or nil.
+function M.weaponDamage(record)
+  if not util.isObject(record) then return nil end
+  local best = nil
+  for _, field in ipairs({ 'chopMaxDamage', 'slashMaxDamage', 'thrustMaxDamage' }) do
+    local value = num(record[field], nil)
+    if value and (not best or value > best) then best = value end
+  end
+  return best
+end
+
 --- Read the player's inventory as plain item tables, sorted by id (deterministic).
 function M.readInventory(env, actor)
   local out = {}
@@ -146,6 +158,9 @@ function M.readInventory(env, actor)
           typeName = resolved.typeName,
           equipSlot = resolved.slot,
           equippable = resolved.equippable,
+          -- what the gear planner (scripts/idle/gear.lua) compares; nil when the record has none
+          damage = resolved.kind == 'weapon' and M.weaponDamage(record) or nil,
+          armor = resolved.kind == 'armor' and num(record and record.baseArmor, nil) or nil,
         }
       end
     end
@@ -238,6 +253,7 @@ function M.readPlayer(env, opts)
     skills = readSkills(env, actor),
     attributes = readAttributes(env, actor),
     inventory = inventory,
+    quests = M.readQuests(env, actor),
     position = point(self.position) or { x = 0, y = 0, z = 0 },
     yaw = readYaw(env),
     -- the draw state, from the SAME test the entity reader uses: the director is pure and cannot
@@ -245,7 +261,7 @@ function M.readPlayer(env, opts)
     canFight = readiness.canFight,
     fightWith = readiness.fightWith,
     stance = readiness.stance,
-    cell = self.cell and { name = self.cell.name, isExterior = self.cell.isExterior or false } or nil,
+    cell = cellLabel.view(self.cell),
     inCombat = false,
   }
 end
@@ -279,10 +295,16 @@ end
 --- real record (`object.type.record(object)`).
 local function describeActor(env, object, cfg)
   local kind = util.isObject(object) and object.type or nil
+  local selfObject = env.self and (env.self.object or env.self) or nil
+  -- `nearby.actors` includes the player; without this flag the nearest "someone to talk to" is
+  -- the player's own object and a Dialogue window opens on it (the game then pauses).
+  local isPlayer = (kind ~= nil and env.types and env.types.Player ~= nil and kind == env.types.Player)
+    or (selfObject ~= nil and object == selfObject)
   local record = safe(kind and kind.record, object)
   return worldsense.describe({
     record = util.isObject(record) and record or {},
     isCreature = kind ~= nil and kind == env.types.Creature,
+    isPlayer = isPlayer and true or false,
     fight = actorFight(env, object),
     level = actorLevel(env, object),
     name = util.isObject(object) and (object.name or object.recordId) or nil,

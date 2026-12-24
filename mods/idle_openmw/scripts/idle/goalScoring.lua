@@ -99,11 +99,24 @@ M.GOALS = {
     id = 'rest', categories = { 'combat', 'magic' }, riskWeight = 0.6,
     need = function(s, _, cfg)
       if s.fatigueFraction <= cfg.thresholds.lowFatigue then return 0.9 end
+      -- Morrowind levels you in your sleep: once ten skill increases are banked,
+      -- resting is how the character actually cashes them in (progression.lua).
+      if s.levelUpReady then return math.max(0.6, (1 - s.fatigueFraction) * 0.5) end
       return (1 - s.fatigueFraction) * 0.5
     end,
     opportunity = function(_, world) return math.max(opp(world, 'rest'), 0.3) end,
     risk = function(_, world) return danger(world) end,
     reason = function(s) return ('fatigue %d%%'):format(math.floor(s.fatigueFraction * 100)) end,
+  },
+  {
+    id = 'gear', categories = { 'combat' },
+    -- a better weapon or armor piece is carried than the one worn (scripts/idle/gear.lua)
+    need = function(s) return (s.gearPlan and #s.gearPlan > 0) and 0.7 or 0 end,
+    opportunity = function() return 1.0 end,
+    reason = function(s)
+      local first = s.gearPlan and s.gearPlan[1]
+      return first and ('%s beats what is worn in %s'):format(tostring(first.id), tostring(first.slot)) or 'nothing better'
+    end,
   },
   {
     id = 'train', categories = { 'train' },
@@ -145,7 +158,11 @@ M.GOALS = {
   },
   {
     id = 'quest', categories = { 'social', 'combat' }, riskWeight = 0.5,
-    need = function(_, world) return opp(world, 'quest') > 0 and 0.8 or 0 end,
+    -- a quest that has just moved usually has its next lead close by (scripts/idle/questLog.lua)
+    need = function(s, world)
+      if opp(world, 'quest') <= 0 then return 0 end
+      return math.min(1, 0.8 + 0.2 * (s.questMomentum or 0))
+    end,
     opportunity = function(_, world) return opp(world, 'quest') end,
     risk = function(_, world) return danger(world) end,
     reason = function() return 'quest objective nearby' end,

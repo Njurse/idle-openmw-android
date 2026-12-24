@@ -12,6 +12,7 @@ local function actor(overrides)
     record = overrides.record or {},
     isCreature = overrides.isCreature,
     fight = overrides.fight,
+    isPlayer = overrides.isPlayer,
     level = overrides.level or 1,
     id = overrides.id,
     name = overrides.name or 'someone',
@@ -186,6 +187,21 @@ describe('worldsense.scan', function()
     assert.is_true(scan.opportunities.shop > 0.9)      -- 100 away
     assert.is_true(scan.opportunities.trainer < 0.1)   -- 3900 away
     assert.equals(scan.nearest.shop.name, 'near')
+  end)
+
+  it('never offers the player as someone to talk to (regression: Dialogue opened on the player)', function()
+    local scan = worldsense.scan({
+      actor({ name = 'player', isPlayer = true, position = { x = 0, y = 0, z = 0 } }),
+      actor({ name = 'npc', position = { x = 500, y = 0, z = 0 } }),
+    }, { position = origin, scanRadius = 4096 })
+    assert.equals(scan.nearest.talk.name, 'npc')
+    assert.equals(#scan.descriptors, 1)
+
+    local alone = worldsense.scan({
+      actor({ name = 'player', isPlayer = true, position = { x = 0, y = 0, z = 0 } }),
+    }, { position = origin, scanRadius = 4096 })
+    assert.is_nil(alone.nearest.talk)
+    assert.equals(alone.opportunities.talk, 0)
   end)
 
   it('keeps the nearest of several candidates', function()

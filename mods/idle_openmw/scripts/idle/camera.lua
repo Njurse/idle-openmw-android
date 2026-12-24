@@ -39,10 +39,20 @@ local M = {}
 
 M.RAD = math.pi / 180
 
---: -35 degrees: the classic 2:1 isometric tilt, and steep enough to read the
+--: 35 degrees DOWN: the classic 2:1 isometric tilt, and steep enough to read the
 --: ground while still showing the character's back.
-M.DEFAULT_PITCH = -35 * M.RAD
+--: SIGN: `camera.setPitch(v)` binds to `Camera::setPitch(-v, true)`
+--: (mwlua/camerabindings.cpp:55), so in Lua POSITIVE pitch looks DOWN and negative looks up.
+M.DEFAULT_PITCH = 35 * M.RAD
 M.DEFAULT_DISTANCE = 640
+
+--: The "Diablo" preset: a fixed 45-degree heading (so the view does not swing as the
+--: character turns), a steep 45 degree downward tilt (positive pitch), and a slightly closer distance (650) than
+--: classic Diablo so the character stays framed in a portrait window. A steeper,
+--: closer Diablo-style view; tunable at runtime with `camera pitch|distance`.
+--: mode = 'static': third-person mode shortens the camera at the first obstacle (see
+--: scripts/idle/isoFollow.lua), so the preset places the camera itself.
+M.ISO_PRESET = { isometric = true, mode = 'static', pitch = 45 * M.RAD, yaw = 45 * M.RAD, distance = 650 }
 
 M.MIN_DISTANCE = 64
 M.MAX_DISTANCE = 8192
@@ -50,6 +60,12 @@ M.MAX_DISTANCE = 8192
 local function num(value, fallback)
   if type(value) == 'number' then return value end
   return fallback
+end
+
+--- Copy the isometric preset into a camera config section (mutates and returns it).
+function M.applyPreset(cam)
+  for key, value in pairs(M.ISO_PRESET) do cam[key] = value end
+  return cam
 end
 
 --- Decide whether -- and how -- to lock the camera this tick.
@@ -81,7 +97,14 @@ function M.plan(input)
   if distance < M.MIN_DISTANCE then distance = M.MIN_DISTANCE end
   if distance > M.MAX_DISTANCE then distance = M.MAX_DISTANCE end
 
-  local plan = { apply = true, pitch = pitch, distance = distance }
+  local plan = { apply = true, pitch = pitch, distance = distance,
+    mode = cfg.mode == 'static' and 'static' or 'third' }
+  if plan.mode == 'static' then
+    plan.smoothing = num(cfg.smoothing, 0.15)
+    plan.height = num(cfg.height, nil)
+    -- a static camera has no character heading to follow, so it needs SOME yaw
+    plan.yaw = num(cfg.yaw, 45 * M.RAD)
+  end
   -- Optional fully-fixed orientation. Left nil by default so the camera keeps
   -- following the character's heading; set camera.yaw (radians) for a heading-
   -- independent lock.

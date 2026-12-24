@@ -134,8 +134,10 @@ describe('runtime.idleDirector', function()
       inventory = { { id = 'cuirass', count = 1, value = 300, weight = 40, class = 'Armor', recordType = 1 } },
     }, function(env, handlers)
       tick(handlers, 1)
+      -- the gear goal may already have put the cuirass on by itself; count only the console's call
+      local before = #env._equipCalls
       assert.is_true(handlers.interface.act('equip', { id = 'cuirass' }))
-      assert.equals(#env._equipCalls, 1)
+      assert.equals(#env._equipCalls, before + 1)
     end)
   end)
 

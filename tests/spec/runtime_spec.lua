@@ -350,8 +350,11 @@ describe('runtime.openmw adapter', function()
         local ex = newExecutor(env, { nav = mocks.nav(50, true) })
         ex:submit({ { type = 'move', dest = { x = 0, y = 300, z = 0 } } })
         ex:update(0.1, 0)
-        assert.is_false(ex:isMoving())
+        -- a failed path is RETRIED differently (straight line, sidestep) before it is a failure
         assert.is_true(#ex.actions > 0)
+        for i = 1, 200 do ex:update(0.25, i * 0.25) end
+        assert.is_false(ex:isMoving())
+        assert.equals(ex:pending(), 0)
       end)
     end)
 

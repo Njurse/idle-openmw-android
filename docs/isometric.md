@@ -15,7 +15,7 @@ fixed camera needs (`apps/openmw/mwlua/camerabindings.cpp`):
 ```lua
 local camera = require('openmw.camera')
 camera.setMode(camera.MODE.ThirdPerson)
-camera.setPitch(-0.6109)                  -- ~ -35 degrees, forced
+camera.setPitch(0.6109)                   -- ~ 35 degrees DOWN (positive = down), forced
 camera.setPreferredThirdPersonDistance(640)
 ```
 
@@ -36,7 +36,7 @@ Config (`scripts/idle/config.lua`, `camera`):
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `isometric` | `false` | master switch — **off by default** |
-| `pitch` | `-0.6109` | radians; ~ -35°, the classic 2:1 iso tilt |
+| `pitch` | `0.6109` | radians; ~ 35° down (positive looks down), the classic 2:1 iso tilt |
 | `distance` | `640` | third-person distance, engine units |
 
 ## It is verified on the built engine
@@ -45,9 +45,9 @@ The lock was a claim until it was measured on the forked 0.52 engine. It is now:
 
 ```
 dev_command.txt: "camera on"        # turns the lock on at runtime
--> idle-openmw: camera isometric=true pitch=-0.6109 distance=640
+-> idle-openmw: camera isometric=true pitch=0.6109 distance=640
 bridge "ui" before: camera = { mode = 3, pitch = 0,       yaw = 0.84, distance = 192 }
-bridge "ui" after : camera = { mode = 3, pitch = -0.6109, yaw = 1.18, distance = 192 }
+bridge "ui" after : camera = { mode = 3, pitch = 0.6109,  yaw = 1.18, distance = 192 }
 ```
 
 `pitch` lands on the configured value exactly, which is the lock: `camera.setPitch(v)`
@@ -63,7 +63,22 @@ It is **off by default on purpose**: a forced camera angle is not something to
 spring on a first run, and the exact angle is a taste that wants a real screen to
 judge. Turn it on from the console's **Setup** tab (`Isometric camera`) to try it.
 
-Not yet judged on a screen: the pitch *sign* and the distance are arithmetic and
+**Correction:** the earlier note that `pitch` "lands on the configured value exactly" only proved the
+number, not the direction. A screenshot at -0.785 looked UP at the sky: Lua `setPitch(v)` binds to
+`Camera::setPitch(-v, true)` (`mwlua/camerabindings.cpp:55`), so **positive pitch looks down**. The
+preset is now +35 / +45 degrees.
+
+**Static mode (the preset).** ThirdPerson shortens the camera at the first obstacle
+(`mwrender/camera.cpp:196-208`, a sphere cast), so distances of 650, 1200 and 2500 all rendered the
+same close view. The preset therefore uses `mode = 'static'`: `scripts/idle/isoFollow.lua` places the
+camera at `target - forward(yaw,pitch) * distance` every frame (`setStaticPosition`, with smoothing
+`camera.smoothing`, default 0.15) and forces `setPitch`/`setYaw`. Static mode returns before the
+obstacle cast (`camera.cpp:164-166`). Judged on screen in Seyda Neen at pitch 45 deg, yaw 45 deg,
+distance 650: the character is about 100 px tall in 1600x900, centred, seen from a high diagonal.
+`camera third` returns to the third-person plan. Limit: in interiors, roofs and walls sit between the
+camera and the character.
+
+Not yet judged on a screen elsewhere: the distance is arithmetic and
 tested, but the pixels are not — same caveat as the layout overrides in
 `docs/ui-overhaul.md`.
 

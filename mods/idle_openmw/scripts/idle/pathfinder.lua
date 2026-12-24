@@ -300,7 +300,7 @@ function Route:update(position, now)
       or (util.distance(self.lastProgressPos, position) or 0) > 8 then
     self.lastProgressAt = now
     self.lastProgressPos = util.copy(position)
-  elseif now - self.lastProgressAt > (self.cfg.behaviour.stuckTimeout or 45) then
+  elseif now - self.lastProgressAt > (self.stuckSeconds or self.cfg.behaviour.stuckTimeout or 45) then
     self:clear()
     return { status = 'stuck' }
   end

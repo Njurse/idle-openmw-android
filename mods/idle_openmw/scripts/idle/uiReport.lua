@@ -112,6 +112,7 @@ end
 ---   heartbeat <sec>  report repeatedly every <sec> seconds (0 to stop)
 ---   telemetry <sec>  push machine-readable telemetry every <sec> seconds
 ---   note <text>      show <text> as the narration line
+---   camera|stance|roam <args>  config verbs (scripts/idle/devVerbs.lua)
 ---   stop             clear the heartbeat (leaves the narration alone)
 function M.parseCommand(text)
   if type(text) ~= 'string' then return nil end
@@ -130,8 +131,12 @@ function M.parseCommand(text)
   end
   if verb == 'note' then return { verb = 'note', text = rest } end
   if verb == 'camera' then return { verb = 'camera', text = rest } end
+  if verb == 'stance' then return { verb = 'stance', text = rest } end
+  if verb == 'roam' then return { verb = 'roam', text = rest } end
   if verb == 'economy' then return { verb = 'economy', text = rest } end
   if verb == 'nav' then return { verb = 'nav', text = rest } end
+  if verb == 'walk' then return { verb = 'walk', text = rest } end
+  if verb == 'probe' then return { verb = 'probe', text = rest } end
   if verb == 'stop' then return { verb = 'stop' } end
   return { verb = 'unknown', text = command }
 end

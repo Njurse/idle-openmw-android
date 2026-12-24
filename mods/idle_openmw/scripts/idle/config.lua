@@ -121,6 +121,8 @@ M.defaults = {
     simulateActions = true,
     barterRatio = 0.8,         -- merchant pays this fraction of book value
     trainGoldPerLevel = 20,    -- simulated training cost, per character level
+    trainSkillGain = 0.2,      -- fraction of a skill point per training session
+    skillIncreasesPerLevel = 10, -- counted major/minor skill increases that earn a level-up
 
     -- How long a user directive ("go shop", "rest") stays in force, in
     -- simulation seconds, before the director resumes choosing for itself.
@@ -276,8 +278,9 @@ M.defaults = {
   -- judge. Flip `isometric` in the console's Setup tab (or here) to try it.
   camera = {
     isometric = false,
-    pitch = -0.6109,    -- radians; ~ -35 deg, the classic 2:1 iso tilt
+    pitch = 0.6109,     -- radians; ~ 35 deg DOWN (positive looks down in Lua), the classic 2:1 iso tilt
     distance = 640,     -- third-person distance in engine units
+    smoothing = 0.15,   -- static iso camera: fraction of the gap closed per 1/60 s (0 = snap)
     yaw = nil,          -- radians for a fully-fixed heading; nil = follow the actor
     inManual = false,   -- keep the lock even while the human is driving
   },

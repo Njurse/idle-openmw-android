@@ -23,6 +23,7 @@
 local engine = require('scripts.runtime.engine')
 local observer = require('scripts.runtime.observer')
 local executorMod = require('scripts.runtime.executor')
+local cellLabelMod = require('scripts.idle.cellLabel')
 local directorMod = require('scripts.idle.director')
 local configMod = require('scripts.idle.config')
 local uiModel = require('scripts.idle.uiModel')
@@ -30,6 +31,9 @@ local offlineProgress = require('scripts.idle.offlineProgress')
 local guardianMod = require('scripts.idle.guardian')
 local settlementMod = require('scripts.idle.settlement')
 local cameraMod = require('scripts.idle.camera')
+local devVerbs = require('scripts.idle.devVerbs')
+local heartbeatMod = require('scripts.idle.heartbeat')
+local isoFollow = require('scripts.idle.isoFollow')
 local tapMove = require('scripts.idle.tapMove')
 local capabilitiesMod = require('scripts.runtime.capabilities')
 local narrationMod = require('scripts.idle.narration')
@@ -200,6 +204,23 @@ local function applyCamera(phaseId)
     manual = state.director ~= nil and state.director:isManual(),
   })
   if not plan.apply then return end
+
+  if plan.mode == 'static' then
+    -- STATIC mode has no obstacle clamp (scripts/idle/isoFollow.lua); we place the camera.
+    pcall(function()
+      local util, self_ = engine.util(), engine.self()
+      local at = self_ and entitiesMod.positionOf(self_)
+      if not (util and at and cam.MODE and cam.MODE.Static ~= nil) then return end
+      if cam.getMode and cam.getMode() ~= cam.MODE.Static then cam.setMode(cam.MODE.Static) end
+      plan.dt = state.lastObserveDt or (1 / 60)
+      state.camPos = isoFollow.step(state.camPos, at, plan, plan.dt)
+      cam.setPitch(plan.pitch)
+      cam.setYaw(plan.yaw)
+      cam.setStaticPosition(util.vector3(state.camPos.x, state.camPos.y, state.camPos.z))
+    end)
+    return
+  end
+  state.camPos = nil
 
   pcall(function()
     if type(cam.setMode) == 'function' and cam.MODE and cam.MODE.ThirdPerson ~= nil then
@@ -549,7 +570,11 @@ local function gatherUiReport()
     end
     local snapshot = state.snapshot
     if snapshot then
-      data.cell = snapshot.world and snapshot.world.cellName
+      -- the cell lives on the PLAYER (observer.lua), and an exterior cell may have no name:
+      -- ask the one module that decides what to call it
+      data.cell = snapshot.player and snapshot.player.cell
+        and (snapshot.player.cell.label or cellLabelMod.label(snapshot.player.cell))
+        or (snapshot.world and snapshot.world.cellName)
       -- the BRAIN's view of where the player is -- what the director steers from. `position`
       -- above is the LIVE engine value; keeping both is what makes a disagreement (the world
       -- model lying to the director) visible instead of silent.
@@ -687,6 +712,24 @@ local function pollDevCommand()
     else
       print('idle-openmw: nav port MISSING')
     end
+  elseif command.verb == 'walk' then
+    -- `walk X Y [Z]`: order one walk, to test the executor (retry, replace, give up) by hand.
+    -- The next director tick submits its own plan and replaces it, which is the point.
+    local x, y, z = (command.text or ''):match('^(%-?[%d%.]+)%s+(%-?[%d%.]+)%s*(%-?[%d%.]*)')
+    if not (x and y and state.executor) then
+      print('idle-openmw: walk needs "X Y [Z]"')
+      state.lastDevCommand = nil
+      return
+    end
+    local dest = { x = tonumber(x), y = tonumber(y), z = tonumber(z) or 0 }
+    state.executor:submit({ { type = 'move', dest = dest } })
+    print(('idle-openmw: walk -> %.0f, %.0f, %.0f'):format(dest.x, dest.y, dest.z))
+  elseif command.verb == 'probe' then
+    -- live checks of engine assumptions (scripts/runtime/probe.lua); each undoes its own writes
+    local probe = require('scripts.runtime.probe')
+    for _, text in ipairs(probe.run(engine.env(), (command.text or ''):match('^(%S+)'))) do
+      print('idle-openmw: ' .. text)
+    end
   elseif command.verb == 'economy' then
     -- A live probe of the player -> warden -> engine channel, and the only way an operator can
     -- exercise the economy without a merchant in front of them. The mod's own trades (sell/buy/
@@ -716,26 +759,11 @@ local function pollDevCommand()
     end
     print('idle-openmw: economy -> ' .. op .. ' ' .. tostring(first or ''))
     state.executor:_requestEconomy(payload)
-  elseif command.verb == 'camera' then
-    state.cfg.camera = state.cfg.camera or {}
-    local set, rest = (command.text or ''):match('^(%S+)%s*(.*)$')
-    set = (set or ''):lower()
-    if set == 'on' then
-      state.cfg.camera.isometric = true
-    elseif set == 'off' then
-      state.cfg.camera.isometric = false
-    elseif set == 'pitch' then
-      state.cfg.camera.pitch = tonumber(rest) or state.cfg.camera.pitch
-    elseif set == 'distance' then
-      state.cfg.camera.distance = tonumber(rest) or state.cfg.camera.distance
-    else
-      print('idle-openmw: camera needs on|off|pitch <radians>|distance <units>')
-      state.lastDevCommand = nil
-      return
-    end
-    print('idle-openmw: camera isometric=' .. tostring(state.cfg.camera.isometric)
-      .. ' pitch=' .. tostring(state.cfg.camera.pitch)
-      .. ' distance=' .. tostring(state.cfg.camera.distance))
+  elseif devVerbs[command.verb] then
+    -- camera / stance / roam: pure config changes, implemented in scripts/idle/devVerbs.lua
+    local message, usage = devVerbs[command.verb](state.cfg, command.text)
+    print('idle-openmw: ' .. (message or usage))
+    if not message then state.lastDevCommand = nil end
   elseif command.verb == 'telemetry' then
     state.telemetrySeconds = command.seconds or 10
     state.telemetryElapsed = 0
@@ -1334,7 +1362,7 @@ local function guardianTick(snapshot)
       pcall(function()
         local types = engine.types()
         if types then
-          types.Actor.stats.dynamic.health(self.object).current = target
+          types.Actor.stats.dynamic.health(self).current = target -- SelfObject-only write
         end
       end)
     end
@@ -1593,6 +1621,8 @@ local function update(dt)
         visitedCells = state.director.visited,
       })
       state.snapshot = snapshot
+      -- where the executor gave up walking: the brain must not plan the same walk again
+      if snapshot.world then snapshot.world.unreachable = state.executor:unreachableList(simulationTime()) end
 
       -- Character creation, the main menu and the load screen are not ours to
       -- drive: while we are not in the world, hold every command and let the
@@ -1602,7 +1632,14 @@ local function update(dt)
         state.director:markVisited(snapshot.player.cell and snapshot.player.cell.name)
       end
 
+      for slot, id in pairs(state.executor.autoEquipped or {}) do state.director:noteAutoEquip(slot, id) end
+      state.executor.autoEquipped = nil
       local result = state.director:tick(elapsed, snapshot)
+      -- Quest and milestone notifications: no in-game toast exists yet, so they go to the log
+      -- (where the desktop loop and the Android host both read them) and the queue stays empty.
+      for _, note in ipairs(state.director:drainNotifications()) do
+        print(('idle-openmw: notify [%s] %s'):format(tostring(note.kind), tostring(note.title)))
+      end
       applyControlOverride()
 
       if acting and not state.exit then
@@ -1708,6 +1745,7 @@ local function update(dt)
     -- the director's own tick keeps the real dt and still refuses to act during a pause.
     local observeDt = dt
     if not (type(observeDt) == 'number' and observeDt > 0) then observeDt = 1 / 60 end
+    state.lastObserveDt = observeDt
     pollDevCommand()
     pollApiRequests()
     -- the exit loop runs EVERY frame, unlike the idle brain: looking at a thing and using it
@@ -1728,6 +1766,11 @@ local function update(dt)
       state.heartbeatElapsed = (state.heartbeatElapsed or 0) + observeDt
       if state.heartbeatElapsed >= state.heartbeatSeconds then
         state.heartbeatElapsed = 0
+        pcall(function()
+          print('idle-openmw: ' .. heartbeatMod.line(
+            state.director and state.director:status(),
+            state.snapshot and state.snapshot.player))
+        end)
         reportUi()
       end
     end
@@ -1803,6 +1846,8 @@ local function openWindow(mode, window)
   if mode == 'Dialogue' and state.snapshot then
     local nearest = state.snapshot.world and state.snapshot.world.nearest
     options.target = nearest and nearest.talk and nearest.talk.object or nil
+    -- a Dialogue window with no target opens on the player and pauses the game
+    if not options.target then return false, 'no one to talk to' end
   end
 
   local ok = pcall(Ui.setMode, mode, options)

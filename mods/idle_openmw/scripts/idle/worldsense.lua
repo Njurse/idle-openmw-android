@@ -173,6 +173,7 @@ function M.describe(spec, cfg)
     hostile = hostile,
     hostileReason = reason,
     isCreature = spec.isCreature and true or false,
+    isPlayer = spec.isPlayer and true or false,
     isEssential = (spec.isEssential or record.isEssential) and true or false,
     fight = spec.fight,
   }
@@ -223,8 +224,14 @@ function M.scan(descriptors, opts)
     end
   end
 
+  local kept = {}
   for _, descriptor in ipairs(descriptors or {}) do
-    if descriptor.hostile then
+    -- The player is never an opportunity or an enemy (it appears in `nearby.actors`).
+    local usable = not descriptor.isPlayer
+    if usable then kept[#kept + 1] = descriptor end
+    if not usable then
+      -- skip
+    elseif descriptor.hostile then
       enemies[#enemies + 1] = {
         id = descriptor.id,
         name = descriptor.name,
@@ -256,7 +263,7 @@ function M.scan(descriptors, opts)
     opportunities = opportunities,
     nearest = nearest,
     enemies = enemies,
-    descriptors = descriptors,
+    descriptors = kept,
   }
 end
 

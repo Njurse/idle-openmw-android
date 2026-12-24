@@ -95,7 +95,10 @@ if [[ -n "$cell" ]]; then
   # the time the engine parses it -- which is why it looked for a cell called "Imperial".
   args="$args,'--start=\"$cell\"'"
 fi
-args="$args,'--user-data',$(psarg "$(winpath "$CONFIG_DIR")"))"
+# --user-data gets the same treatment as --start (embedded double quotes, one element): Start-Process
+# joins -ArgumentList into one command line, so an unquoted 'My Games' split there and the engine
+# used 'Documents\My' (screenshots and saves landed in the wrong folder).
+args="$args,'--user-data=\"$(winpath "$CONFIG_DIR")\"')"
 powershell.exe -NoProfile -Command \
   "Start-Process -FilePath '$(winpath "$EXE")' -ArgumentList $args" \
   >/dev/null 2>&1

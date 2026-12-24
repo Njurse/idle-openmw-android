@@ -138,7 +138,7 @@ function World:snapshot(cfg)
   world.junkValue = require('scripts.idle.economy').junkValue(self.inventory, cfg)
   return {
     player = {
-      level = 5,
+      level = self.level or 5,
       health = self.health,
       magicka = self.magicka,
       fatigue = self.fatigue,
@@ -216,6 +216,13 @@ function World:apply(commands, cfg)
           self:updateEncumbrance()
         end
       end
+    elseif command.type == 'levelUp' then
+      -- the executor's job in the real mod: raise the picked attributes, then the level
+      for _, pick in ipairs(command.plan or {}) do
+        local attribute = self.attributes[pick.attribute]
+        if attribute then attribute.base = pick.to; attribute.modified = pick.to end
+      end
+      self.level = (self.level or 5) + 1
     elseif command.type == 'train' and command.skill then
       local skill = self.skills[command.skill]
       if skill then

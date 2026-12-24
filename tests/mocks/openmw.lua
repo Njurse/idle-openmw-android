@@ -83,6 +83,8 @@ local function newInventory(items, gold, types)
     entry.equipped = item.equipped or entry.equipped
     entry.class = item.class or entry.class
     if item.recordType ~= nil then entry.recordType = item.recordType end
+    entry.damage = item.damage or entry.damage      -- weapon: best listed hit
+    entry.armor = item.armor or entry.armor         -- armor: base armor rating
   end
   if gold then ensure('gold_001').count = gold end
 
@@ -136,6 +138,8 @@ local function attachRecords(types, inventory)
           value = target and target.value or entry.value,
           weight = target and target.weight or entry.weight,
           type = target and target.recordType or entry.recordType,
+          slashMaxDamage = target and target.damage or entry.damage,
+          baseArmor = target and target.armor or entry.armor,
         }
       end
     end
@@ -270,6 +274,18 @@ function M.env(spec)
     attributeStats[id] = { base = v.base or 40, modified = v.modified or v.base or 40 }
   end
 
+  local self -- forward declaration (see the note where it is assigned)
+  local function selfOnlyWrites(pool, target)
+    return setmetatable({}, {
+      __index = pool,
+      __newindex = function(_, key, value)
+        if target ~= self then
+          error("Allowed only in local scripts for 'openmw.self'.", 2)
+        end
+        pool[key] = value
+      end,
+    })
+  end
   local pools = {
     health = dynamicStat(spec.health),
     magicka = dynamicStat(spec.magicka),
@@ -295,16 +311,18 @@ function M.env(spec)
   -- Forward declaration, deliberately BEFORE the tables that use it: a closure only captures
   -- a local that is already in scope where the closure is written (AGENTS.md trap #4), and
   -- `setStance` below has to compare against the self the script was handed.
-  local self
+  -- (`self` is declared above, ahead of selfOnlyWrites, which closes over it)
 
   types.Actor = {
     EQUIPMENT_SLOT = EQUIPMENT_SLOT,
     STANCE = { Nothing = 0, Weapon = 1, Spell = 2 },
     stats = {
       dynamic = {
-        health = function() return pools.health end,
-        magicka = function() return pools.magicka end,
-        fatigue = function() return pools.fatigue end,
+        -- Writes are SelfObject-only in the engine (objectvariant.hpp:34): a stat taken
+        -- from `self.object` (an LObject) reads fine and THROWS when assigned to.
+        health = function(target) return selfOnlyWrites(pools.health, target) end,
+        magicka = function(target) return selfOnlyWrites(pools.magicka, target) end,
+        fatigue = function(target) return selfOnlyWrites(pools.fatigue, target) end,
       },
       level = function(target)
         local entry = type(target) == 'table' and target._spec or nil
@@ -325,11 +343,19 @@ function M.env(spec)
     record = function() return { capacity = spec.capacity or 400 } end,
     getEquipment = function()
       local out = {}
-      for _slot, id in pairs(equipmentBySlot) do
-        out[#out + 1] = { recordId = id }
+      -- slot -> item, as the engine answers. Items the spec marked equipped without a slot
+      -- sit under keys past the real slot numbers, so nothing can mistake them for a slot.
+      local placed = {}
+      for slot, id in pairs(equipmentBySlot) do
+        out[slot] = { recordId = id }
+        placed[id] = true
       end
+      local extra = 100
       for id, entry in pairs(inventory._store) do
-        if entry.equipped and entry.count > 0 then out[#out + 1] = { recordId = id } end
+        if entry.equipped and entry.count > 0 and not placed[id] then
+          extra = extra + 1
+          out[extra] = { recordId = id }
+        end
       end
       return out
     end,
@@ -338,6 +364,8 @@ function M.env(spec)
       equipCalls[#equipCalls + 1] = equipment
       if spec.refuseEquip then error('the engine refused to equip (mock)') end
       equipmentBySlot = {}
+      -- the engine's setEquipment is the WHOLE outfit: whatever it does not list comes off
+      for _, entry in pairs(inventory._store) do entry.equipped = false end
       for slot, item in pairs(equipment or {}) do
         local id = type(item) == 'table' and (item.recordId or item.id) or item
         equipmentBySlot[slot] = id
