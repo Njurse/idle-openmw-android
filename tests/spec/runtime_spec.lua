@@ -698,11 +698,22 @@ describe('runtime.openmw adapter', function()
             activateBy = function() activated = true end,
           },
         }
-        local applied = ex:_execute({ type = 'activate', kind = 'attack', target = creature })
+        local here = env.self.position or { x = 0, y = 0, z = 0 }
+        creature.position = { x = here.x, y = here.y + 150, z = here.z }
+        local applied = ex:_execute({ type = 'activate', kind = 'attack', target = creature }, 0)
+        assert.is_true(type(applied) == 'string', 'the executor should report the attack')
+        -- the swing is a hold-then-release cadence driven every frame (runtime/combatDrive.lua)
+        local held, released = false, false
+        for frame = 1, 200 do
+          local now = frame * 0.05
+          ex:_execute({ type = 'activate', kind = 'attack', target = creature }, now)
+          ex:_combatStep(0.05, now)
+          if env.self.controls.use == env.self.ATTACK_TYPE.Chop then held = true end
+          if held and env.self.controls.use == env.self.ATTACK_TYPE.NoAttack then released = true end
+        end
         assert.is_false(activated, 'an attack must not go through activateBy')
-        assert.equals(env.self.ATTACK_TYPE.Chop, env.self.controls.use)
-        assert.equals(1, ex.applied.attacks)
-        assert.is_true(type(applied) == 'string', 'the executor should report the swing')
+        assert.is_true(held and released, 'use is held, then released: a swing, not one endless press')
+        assert.is_true((ex.applied.attacks or 0) >= 1, 'swings are counted when they land')
       end)
     end)
 

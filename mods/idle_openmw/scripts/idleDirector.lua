@@ -189,6 +189,13 @@ local function applyControlOverride()
   local phase = state.director and state.director.phase
   local acting = phase == nil or phase.acting == true
   pcall(controls.overrideMovementControls, acting and not manual)
+  -- The built-in playercontrols script rewrites `self.controls.use` EVERY frame from the Use button
+  -- (files/data/scripts/omw/input/playercontrols.lua:175-183), so a swing set from here was erased
+  -- before the engine ever saw it -- fatigue stayed full and the target's health never moved, however
+  -- good the cadence. Taking the combat controls over is the only way a swing can land.
+  if type(controls.overrideCombatControls) == 'function' then
+    pcall(controls.overrideCombatControls, acting and not manual)
+  end
 end
 
 --- Lock the camera to an isometric view, if the player asked for it.

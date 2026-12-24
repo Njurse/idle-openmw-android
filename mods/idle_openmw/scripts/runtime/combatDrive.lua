@@ -1,0 +1,169 @@
+-- scripts/runtime/combatDrive.lua
+-- The engine half of scripts/idle/combatMove.lua: swing for real, strafe, and kite.
+--
+-- An `attack` activate no longer sets `controls.use` once (a single sticky press is one endless
+-- charge that never lands). It registers a combat target; this runs every frame from
+-- Executor:update, asks combatMove what to do, and writes movement / sideMovement / use / aim.
+-- The director re-issues the attack every tick, which refreshes the target; if it stops (the goal
+-- changed, the target died) the drive lets go within a moment and releases the controls.
+
+local combatMove = require('scripts.idle.combatMove')
+local pathfinder = require('scripts.idle.pathfinder')
+local util = require('scripts.idle.util')
+
+local M = {}
+
+M.STALE = 3.5        -- seconds without a refresh (the director re-issues the attack once per 2 s tick)
+M.FIST_REACH = 120
+M.BLADE_REACH = 160
+
+local function safeCall(fn, ...)
+  local ok, value = pcall(fn, ...)
+  if ok then return value end
+  return nil
+end
+
+local function pos(object, fallback)
+  local p = object ~= nil and safeCall(function() return object.position end) or nil
+  p = p or fallback
+  if not p then return nil end
+  local ok, x, y, z = pcall(function() return p.x, p.y, p.z end)   -- NOT safeCall: that keeps one value
+  if not ok or type(x) ~= 'number' or type(y) ~= 'number' then return nil end
+  return { x = x, y = y, z = type(z) == 'number' and z or 0 }
+end
+
+function M.install(Executor)
+
+  --- Health of an actor object as a plain number, or nil.
+  function Executor:_healthOf(object)
+    local types = self.env.types
+    local stats = types and types.Actor and types.Actor.stats
+    local health = stats and stats.dynamic and stats.dynamic.health
+    if type(health) ~= 'function' or object == nil then return nil end
+    return safeCall(function() return health(object).current end)
+  end
+
+  function Executor:_healthFractionOfSelf()
+    local types = self.env.types
+    local stats = types and types.Actor and types.Actor.stats
+    local health = stats and stats.dynamic and stats.dynamic.health
+    local me = self:_player()
+    if type(health) ~= 'function' or me == nil then return 1 end
+    local cur, max = safeCall(function() local h = health(me); return h.current, h.base end)
+    if type(cur) == 'number' and type(max) == 'number' and max > 0 then return util.clamp(cur / max, 0, 1) end
+    return 1
+  end
+
+  --- Weapon reach in world units: the record's `reach` times the combat distance, else a default.
+  function Executor:_weaponReach()
+    local weapon = self:_findWeapon()
+    if weapon then
+      local reach = safeCall(function() return weapon.type.record(weapon).reach end)
+      if type(reach) == 'number' and reach > 0 then
+        return util.clamp(reach * 128, M.FIST_REACH, 260)
+      end
+      return M.BLADE_REACH
+    end
+    return M.FIST_REACH
+  end
+
+  --- An attack command arrived: fight this target (refreshes the target every call).
+  function Executor:_combatEngage(target, now)
+    local combat = self.combat
+    local id = target and (target.id or target.name)
+    if not combat or combat.id ~= id then
+      combat = {
+        id = id,
+        mover = combatMove.new(((self.cfg.debug and self.cfg.debug.seed) or 1) + 7),
+        swings = 0,
+      }
+      self.combat = combat
+      self:log(('Fighting %s (strafe + kite)'):format(tostring(id)), 'info')
+    end
+    combat.target = target
+    combat.seen = now
+  end
+
+  --- Drop the fight and let go of every control it used.
+  function Executor:_combatEnd()
+    if self.combat then
+      self.combat = nil
+      self:_releaseControls()
+    end
+  end
+
+  --- Per frame. Returns true while it owns the controls.
+  function Executor:_combatStep(dt, now)
+    local combat = self.combat
+    if not combat then return false end
+    if now - (combat.seen or now) > M.STALE then
+      self:_combatEnd()
+      return false
+    end
+    -- walking to the target (the approach) is the route's job
+    if self:isMoving() then return false end
+    local controls = self:_controls()
+    local self_ = self.env.self
+    if not controls or not self_ then return false end
+
+    local target = combat.target or {}
+    local object = target.object
+    local here = pos(self_) or { x = 0, y = 0, z = 0 }
+    local there = pos(object, target.position)
+    if not there then return false end
+
+    local yawNow = self:_yawNow()
+    local aim = pathfinder.steering(here, there, yawNow or 0, { currentPitch = (self:_pitchNow()) or 0 })
+
+    local out = combatMove.step(combat.mover, dt, {
+      position = here, target = there, reach = self:_weaponReach(),
+      healthFraction = self:_healthFractionOfSelf(),
+      stance = (self.cfg.behaviour and self.cfg.behaviour.stance) or 'normal',
+      yawDelta = aim.yawDelta,
+    })
+
+    controls.yawChange = aim.yawChange
+    controls.pitchChange = aim.pitchChange
+    controls.movement = out.movement
+    controls.sideMovement = out.side
+    controls.run = false
+
+    local attack = self:_attackType('Chop') or self:_attackType('Any')
+    local none = self:_attackType('NoAttack')
+    if out.use and attack ~= nil then
+      pcall(function() controls.use = attack end)
+    elseif none ~= nil then
+      pcall(function() controls.use = none end)
+    end
+
+    if out.flipped then
+      self:log(('Strafe -> %s'):format(combat.mover.side > 0 and 'right' or 'left'), 'info')
+    end
+    if out.swung then
+      combat.swings = combat.swings + 1
+      self.applied.attacks = (self.applied.attacks or 0) + 1
+      combat.hpBefore = combat.hpAfterLast or self:_healthOf(object)
+      combat.pendingCheck = now + 1.0
+      self:log(('Swing %d at %s (target health %s, dist %.0f dz %.0f yawErr %.2f reach %.0f)'):format(
+        combat.swings, tostring(combat.id), tostring(combat.hpBefore), aim.distance, aim.verticalDistance,
+        aim.yawDelta, self:_weaponReach()), 'info')
+      self:log(('  me (%.0f,%.0f,%.0f) target (%.0f,%.0f,%.0f) from %s; use=%s stance=%s'):format(
+        here.x, here.y, here.z, there.x, there.y, there.z,
+        (safeCall(function() return object.position end) and 'object' or 'snapshot'),
+        tostring(controls.use), tostring(safeCall(function()
+          return self.env.types.Actor.getStance(self:_player()) end))), 'info')
+    elseif out.event == 'retreat' then
+      self:log('Backing off: health low', 'warn')
+    end
+    if out.kiteStarted then self:log('Kite: stepping back', 'info') end
+    if combat.pendingCheck and now >= combat.pendingCheck then
+      local after = self:_healthOf(object)
+      combat.hpAfterLast = after
+      self:log(('Swing result: target health %s -> %s'):format(tostring(combat.hpBefore), tostring(after)), 'info')
+      combat.pendingCheck = nil
+    end
+    return true
+  end
+end
+
+return M

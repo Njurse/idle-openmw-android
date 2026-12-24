@@ -41,6 +41,7 @@ Executor.__index = Executor
 
 -- Retry/recovery of a failed walk (isMoving, _recover, ...) lives in its own file.
 require('scripts.runtime.moveRecovery').install(Executor)
+require('scripts.runtime.combatDrive').install(Executor)
 local pathRetry = require('scripts.idle.pathRetry')
 
 --- @param env engine facade (scripts/runtime/engine.lua:env)
@@ -95,7 +96,19 @@ function Executor:peek() return self.queue[1] end
 --- So: if the new plan does not ask to walk, stop walking.
 function Executor:submit(commands)
   self.queue = {}
-  for _, command in ipairs(commands or {}) do self.queue[#self.queue + 1] = command end
+  -- In a fight the combat drive does the closing in, circling and backing off. A walk toward the
+  -- target would fight it for the controls (and a failing route releases them every frame, which
+  -- is exactly what stopped the swings landing), so it is dropped while that fight is on.
+  local fighting = false
+  if self.combat then
+    for _, command in ipairs(commands or {}) do
+      if command.type == 'activate' and command.kind == 'attack' and command.target
+          and (command.target.id or command.target.name) == self.combat.id then fighting = true end
+    end
+  end
+  for _, command in ipairs(commands or {}) do
+    if not (fighting and command.type == 'move') then self.queue[#self.queue + 1] = command end
+  end
 
   local head = self.queue[1]
   if self:isMoving() then
@@ -242,6 +255,8 @@ local function yawOf(selfObject)
   local yaw, source = facingOf(selfObject, 'yaw')
   return yaw, source
 end
+
+function Executor:_yawNow() return (yawOf(self.env.self)) end
 
 --- The player's pitch, in radians, in the engine's convention: NEGATIVE looks UP.
 ---
@@ -494,9 +509,10 @@ function Executor:ensureReadyToFight()
   if not util.isObject(selfObject) then return false, 'no openmw.self in a player script' end
 
   local current = safe(function() return types.Actor.getStance(actor) end)
-  if current ~= nil and (current == STANCE.Weapon or current == STANCE.Spell) then
-    return true
-  end
+  if current ~= nil and current == STANCE.Weapon then return true end
+  -- A readied spell is fine only while there is nothing better: melee needs a weapon DRAWN, and a
+  -- character that picked up a sword mid-fight would otherwise keep casting at a creature at its feet.
+  if current ~= nil and current == STANCE.Spell and not self:_findWeapon() then return true end
 
   -- 1. a weapon: put it in the slot if it is only in the pack, then draw it
   local weapon, weaponId = self:_findWeapon()
@@ -706,6 +722,12 @@ function Executor:_execute(command, now)
       -- DRAWING WAS NEVER FIGHTING. `activateBy` is the door/container/NPC use and does nothing to
       -- a creature, so this used to stand in melee while the target's health never moved. The
       -- engine's attack control is `controls.use`.
+      -- a real fight: hold/release cadence, strafe and kite (scripts/runtime/combatDrive.lua).
+      -- The swings are counted there, when they land; a bare tap of `use` is one endless charge.
+      if util.isObject(command.target) and self.cfg.behaviour.combatDrive ~= false then
+        self:_combatEngage(command.target, now)
+        return ('attack %s'):format(tostring(command.target.id or 'target'))
+      end
       local swung, swingWhy = self:_swing()
       if swung then
         self.applied.attacks = (self.applied.attacks or 0) + 1
@@ -940,6 +962,8 @@ end
 
 --- Advance movement for this frame (keeps the player walking between decisions).
 --- Steer straight at a point (no path): the shared half of a route step and the straight stage.
+function Executor:_pitchNow() return (pitchOf(self.env.self)) end
+
 function Executor:_steerAt(here, target)
   local self_ = self.env.self
   local yaw, yawSource = yawOf(self_)
@@ -1018,6 +1042,8 @@ function Executor:update(dt, now)
 
   -- 2. keep the player walking (and detect arrival) every frame
   self:step(dt, now)
+  -- 3. a fight in progress owns the controls while nothing is walking
+  self:_combatStep(dt, now)
   return self
 end
 
