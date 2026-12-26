@@ -38,3 +38,12 @@ What the runs found (and what changed):
   * Swings are now judged by health AND fatigue (bare hands only drain fatigue).
 Not fixed: the skip-menu character has no skills or gear, so it hits ~4 of 18 swings and can die
 to a pack of kwama; a real chargen character should do better.
+
+--- PC session, 2026-12-26 (cutaway build F:/OpenMW-build-cutaway) ---
+tavern-exit-out.png      after `act go_out` in Pelagiad, Halfway Tavern: arrived outside (exit-log lines in the report)
+camera-exterior.png      Seyda Neen, `camera on`, `camera frame 0.14`, `camera cutaway 180 1500`
+camera-interior-cutaway.png    Census and Excise Office with cutaway 180 1500: the screen is BLACK (bug for the camera thread)
+camera-interior-nocutaway.png  the same office with `camera cutaway off`: the character, close, no roof hidden
+topic-background.png / topic-rumors.png   dialogue with Teleri Helvi: "background"/"latest rumors" are not in her list, nothing happens
+topic-services.png       `appcmd {"command":"topic","topic":"Services"}`: her answer shows, new topics appear (little advice, specific place)
+speed-test*.txt          simulation-speed runs (docs/testing-speed.md)
