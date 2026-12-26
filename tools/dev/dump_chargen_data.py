@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Dump Morrowind's character-creation records into scripts/idle/chargenData.lua.
+
+WHY: the pure chargen model needs the real race / class / birthsign / head / hair lists, and
+guessing record ids ("blessed touch sign", "b_n_dark elf_m_head_01") is how a character-creation
+call fails at runtime. This reads them out of Morrowind.esm once and writes a plain Lua table, so
+the data is the game's, and `chargen.fromEngine` can still override it with live records.
+
+Usage:  python tools/dev/dump_chargen_data.py [path/to/Morrowind.esm]
+Output: mods/idle_openmw/scripts/idle/chargenData.lua (ASCII only; non-ASCII is dropped).
+
+ESM3 layout: record = type[4] size u32 hdr1 u32 flags u32 then `size` bytes of subrecords,
+subrecord = name[4] size u32 data.
+"""
+import os
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
+DEFAULT_ESM = os.path.join(REPO, 'gamedata', 'Data Files', 'Morrowind.esm')
+OUT = os.path.join(REPO, 'mods', 'idle_openmw', 'scripts', 'idle', 'chargenData.lua')
+
+ATTRIBUTES = ['strength', 'intelligence', 'willpower', 'agility', 'speed', 'endurance',
+              'personality', 'luck']
+SKILLS = ['block', 'armorer', 'mediumarmor', 'heavyarmor', 'bluntweapon', 'longblade', 'axe',
+          'spear', 'athletics', 'enchant', 'destruction', 'alteration', 'illusion',
+          'conjuration', 'mysticism', 'restoration', 'alchemy', 'unarmored', 'security',
+          'sneak', 'acrobatics', 'lightarmor', 'shortblade', 'marksman', 'mercantile',
+          'speechcraft', 'handtohand']
+SPECIALIZATIONS = ['combat', 'magic', 'stealth']
+
+
+def text(raw):
+    raw = raw.split(b'\0', 1)[0]
+    return raw.decode('latin-1').encode('ascii', 'ignore').decode('ascii')
+
+
+def records(data):
+    pos = 0
+    while pos + 16 <= len(data):
+        kind = data[pos:pos + 4].decode('latin-1')
+        size = struct.unpack_from('<I', data, pos + 4)[0]
+        body = data[pos + 16:pos + 16 + size]
+        pos += 16 + size
+        subs = []
+        p = 0
+        while p + 8 <= len(body):
+            name = body[p:p + 4].decode('latin-1')
+            n = struct.unpack_from('<I', body, p + 4)[0]
+            subs.append((name, body[p + 8:p + 8 + n]))
+            p += 8 + n
+        yield kind, subs
+
+
+def lua_str(s):
+    return "'" + s.replace('\\', '\\\\').replace("'", "\\'") + "'"
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_ESM
+    with open(path, 'rb') as fh:
+        data = fh.read()
+
+    races, classes, signs, heads, hairs = [], [], [], [], []
+    for kind, subs in records(data):
+        d = {}
+        npcs = []
+        for name, raw in subs:
+            if name == 'NPCS':
+                npcs.append(text(raw))
+            else:
+                d.setdefault(name, raw)
+        if kind == 'RACE' and 'RADT' in d:
+            rid = text(d['NAME'])
+            r = d['RADT']
+            skills = []
+            for i in range(7):
+                sk, bonus = struct.unpack_from('<ii', r, i * 8)
+                if 0 <= sk < len(SKILLS) and bonus:
+                    skills.append((SKILLS[sk], bonus))
+            attrs = {}
+            for i, a in enumerate(ATTRIBUTES):
+                m, f = struct.unpack_from('<ii', r, 56 + i * 8)
+                attrs[a] = (m, f)
+            hm, hf, wm, wf = struct.unpack_from('<ffff', r, 120)
+            flags = struct.unpack_from('<i', r, 136)[0]
+            races.append(dict(id=rid, name=text(d.get('FNAM', b'')), skills=skills, attrs=attrs,
+                              height=(hm, hf), weight=(wm, wf), playable=bool(flags & 1),
+                              beast=bool(flags & 2), abilities=npcs))
+        elif kind == 'CLAS' and 'CLDT' in d:
+            c = struct.unpack_from('<' + 'i' * 15, d['CLDT'], 0)
+            classes.append(dict(
+                id=text(d['NAME']), name=text(d.get('FNAM', b'')),
+                attributes=[ATTRIBUTES[c[0]], ATTRIBUTES[c[1]]], spec=SPECIALIZATIONS[c[2]],
+                minor=[SKILLS[c[3 + 2 * i]] for i in range(5)],
+                major=[SKILLS[c[4 + 2 * i]] for i in range(5)],
+                playable=bool(c[13])))
+        elif kind == 'BSGN':
+            signs.append(dict(id=text(d['NAME']), name=text(d.get('FNAM', b'')), spells=npcs))
+        elif kind == 'BODY' and 'BYDT' in d:
+            part, vamp, flags, mtype = struct.unpack_from('<BBBB', d['BYDT'], 0)
+            if mtype != 0 or vamp or (flags & 2) or part not in (0, 1):
+                continue
+            entry = dict(id=text(d['NAME']), race=text(d.get('FNAM', b'')), female=bool(flags & 1))
+            (heads if part == 0 else hairs).append(entry)
+
+    # The shipped game has 21 premade classes; the playable flag in CLDT is 1 for them.
+    classes = [c for c in classes if c['playable']]
+    races = [r for r in races if r['playable']]
+
+    out = []
+    w = out.append
+    w('-- scripts/idle/chargenData.lua')
+    w('-- GENERATED by tools/dev/dump_chargen_data.py from Morrowind.esm -- do not edit by hand.')
+    w('-- Real record ids (they contain spaces and apostrophes), so a character-creation call cannot')
+    w('-- be handed an id the game does not have. scripts/idle/chargen.lua may override these with')
+    w('-- live engine records; this table is the fallback and the headless-test catalog.')
+    w('')
+    w('return {')
+    w('  attributes = {' + ', '.join(lua_str(a) for a in ATTRIBUTES) + '},')
+    w('  skills = {' + ', '.join(lua_str(s) for s in SKILLS) + '},')
+    w('  specializations = {' + ', '.join(lua_str(s) for s in SPECIALIZATIONS) + '},')
+    w('  races = {')
+    for r in races:
+        w('    { id = %s, name = %s, beast = %s, height = {%.2f, %.2f}, weight = {%.2f, %.2f},'
+          % (lua_str(r['id']), lua_str(r['name']), str(r['beast']).lower(), *r['height'], *r['weight']))
+        w('      skills = {' + ', '.join('{ %s, %d }' % (lua_str(s), b) for s, b in r['skills']) + '},')
+        w('      attributes = {' + ', '.join(
+            '%s = {%d, %d}' % (a, *r['attrs'][a]) for a in ATTRIBUTES) + '},')
+        w('      abilities = {' + ', '.join(lua_str(a) for a in r['abilities']) + '} },')
+    w('  },')
+    w('  classes = {')
+    for c in classes:
+        w('    { id = %s, name = %s, specialization = %s,' % (lua_str(c['id']), lua_str(c['name']), lua_str(c['spec'])))
+        w('      attributes = {' + ', '.join(lua_str(a) for a in c['attributes']) + '},')
+        w('      major = {' + ', '.join(lua_str(s) for s in c['major']) + '},')
+        w('      minor = {' + ', '.join(lua_str(s) for s in c['minor']) + '} },')
+    w('  },')
+    w('  birthSigns = {')
+    for s in signs:
+        w('    { id = %s, name = %s, spells = {%s} },' % (
+            lua_str(s['id']), lua_str(s['name']), ', '.join(lua_str(x) for x in s['spells'])))
+    w('  },')
+    for label, items in (('heads', heads), ('hairs', hairs)):
+        w('  %s = {' % label)
+        for e in items:
+            w('    { id = %s, race = %s, female = %s },' % (
+                lua_str(e['id']), lua_str(e['race']), str(e['female']).lower()))
+        w('  },')
+    w('}')
+    with open(OUT, 'w', encoding='ascii', newline='\n') as fh:
+        fh.write('\n'.join(out) + '\n')
+    print('races=%d classes=%d signs=%d heads=%d hairs=%d -> %s'
+          % (len(races), len(classes), len(signs), len(heads), len(hairs), OUT))
+
+
+if __name__ == '__main__':
+    main()

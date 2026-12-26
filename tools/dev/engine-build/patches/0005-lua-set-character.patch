@@ -1,0 +1,101 @@
+diff --git a/apps/openmw/mwlua/types/player.cpp b/apps/openmw/mwlua/types/player.cpp
+index e351968..e82c105 100644
+--- a/apps/openmw/mwlua/types/player.cpp
++++ b/apps/openmw/mwlua/types/player.cpp
+@@ -1,6 +1,10 @@
+ #include "types.hpp"
+ 
++#include <components/esm3/loadbody.hpp>
+ #include <components/esm3/loadbsgn.hpp>
++#include <components/esm3/loadclas.hpp>
++#include <components/esm3/loadnpc.hpp>
++#include <components/esm3/loadrace.hpp>
+ #include <components/esm3/loadfact.hpp>
+ #include <components/lua/util.hpp>
+ 
+@@ -13,6 +17,7 @@
+ #include "apps/openmw/mwbase/mechanicsmanager.hpp"
+ #include "apps/openmw/mwbase/world.hpp"
+ #include "apps/openmw/mwmechanics/npcstats.hpp"
++#include "apps/openmw/mwworld/cellstore.hpp"
+ #include "apps/openmw/mwworld/class.hpp"
+ #include "apps/openmw/mwworld/esmstore.hpp"
+ #include "apps/openmw/mwworld/globals.hpp"
+@@ -435,6 +440,77 @@ namespace MWLua
+             if (amount == 0)
+                 MWBase::Environment::get().getWorld()->getPlayer().recordCrimeId();
+         };
++        // FORK (0005): drive what the chargen dialogs drive. The dialogs end in MechanicsManager's
++        // setPlayerName/Race/Class/Birthsign (mwgui/charactercreation.cpp:403-493); nothing in Lua
++        // reached them. Global scripts only, like setBirthSign. Every id is checked first so a bad
++        // sheet throws before anything is changed. `class` may be an id or a record made with
++        // types.NPC.classes.createRecordDraft + world.createRecord. Fields are all optional.
++        player["setCharacter"] = [](const Object& object, const sol::table& sheet) {
++            verifyPlayer(object);
++            if (!object.isGObject())
++                throw std::runtime_error("Only global scripts can set the character");
++            const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
++            MWBase::MechanicsManager* mech = MWBase::Environment::get().getMechanicsManager();
++            MWBase::World* world = MWBase::Environment::get().getWorld();
++
++            auto idOf = [](const sol::object& v) -> ESM::RefId {
++                if (v.is<ESM::Class>())
++                    return v.as<const ESM::Class*>()->mId;
++                return ESM::RefId::deserializeText(LuaUtil::cast<std::string_view>(v));
++            };
++            sol::object race = sheet["race"], cls = sheet["class"], sign = sheet["birthSign"];
++            sol::object head = sheet["head"], hair = sheet["hair"], name = sheet["name"];
++            ESM::RefId raceId, classId, signId, headId, hairId;
++            if (race != sol::nil)
++            {
++                raceId = idOf(race);
++                if (!store.get<ESM::Race>().search(raceId))
++                    throw std::runtime_error("Failed to find race: " + raceId.toDebugString());
++            }
++            if (cls != sol::nil)
++            {
++                classId = idOf(cls);
++                if (!store.get<ESM::Class>().search(classId))
++                    throw std::runtime_error("Failed to find class: " + classId.toDebugString());
++            }
++            if (sign != sol::nil)
++                signId = toBirthSignId(sign);
++            if (head != sol::nil)
++            {
++                headId = idOf(head);
++                if (!store.get<ESM::BodyPart>().search(headId))
++                    throw std::runtime_error("Failed to find head: " + headId.toDebugString());
++            }
++            if (hair != sol::nil)
++            {
++                hairId = idOf(hair);
++                if (!store.get<ESM::BodyPart>().search(hairId))
++                    throw std::runtime_error("Failed to find hair: " + hairId.toDebugString());
++            }
++
++            if (name != sol::nil)
++                mech->setPlayerName(std::string(LuaUtil::cast<std::string_view>(name)));
++            if (!raceId.empty())
++            {
++                // Keep the current look for anything the sheet leaves out.
++                const ESM::NPC* cur = world->getPlayerPtr().get<ESM::NPC>()->mBase;
++                bool male = cur->isMale();
++                if (sheet["female"] != sol::nil)
++                    male = !sheet["female"].get<bool>();
++                mech->setPlayerRace(raceId, male, head != sol::nil ? headId : cur->mHead,
++                    hair != sol::nil ? hairId : cur->mHair);
++            }
++            if (!classId.empty())
++                mech->setPlayerClass(classId);
++            if (!signId.empty())
++                mech->setPlayerBirthsign(signId); // unlike Player.setBirthSign this rebuilds the spells
++        };
++        player["finishCharGen"] = [](const Object& object) {
++            verifyPlayer(object);
++            if (!object.isGObject())
++                throw std::runtime_error("Only global scripts can finish character generation");
++            MWBase::Environment::get().getWorld()->setGlobalInt(MWWorld::Globals::sCharGenState, -1);
++        };
+         player["isCharGenFinished"] = [](const Object&) -> bool {
+             return MWBase::Environment::get().getWorld()->getGlobalFloat(MWWorld::Globals::sCharGenState) == -1;
+         };

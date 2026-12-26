@@ -49,6 +49,8 @@ local hudMod = require('scripts.idle.hud')
 local entitiesMod = require('scripts.runtime.entities')
 local registryMod = require('scripts.idle.registry')
 local util = require('scripts.idle.util')
+local chargenLinkMod = require('scripts.runtime.chargenLink')
+local chargenMod = require('scripts.idle.chargen')
 local aimMod = require('scripts.idle.aim')
 local interactMod = require('scripts.runtime.interact')
 local debugLayoutMod = require('scripts.idle.debugLayout')
@@ -882,6 +884,18 @@ local function pollDevCommand()
     end
     print('idle-openmw: economy -> ' .. op .. ' ' .. tostring(first or ''))
     state.executor:_requestEconomy(payload)
+  elseif command.verb == 'chargen' then
+    -- chargen random [seed] | chargen Name|Race|m/f|Class|Birth Sign  (finish = also end chargen)
+    local parsed, usage = chargenMod.parseText(command.text)
+    if not parsed then
+      print('idle-openmw: ' .. tostring(usage))
+      state.lastDevCommand = nil
+      return
+    end
+    local sheet = parsed.sheet or chargenMod.random(parsed.seed)
+    local ok, message = chargenLink():request(sheet, true)
+    print('idle-openmw: chargen request ' .. (ok and 'sent' or 'refused') .. ': ' .. tostring(message)
+      .. ' -- ' .. chargenMod.summary(sheet).line)
   elseif devVerbs[command.verb] then
     -- camera / stance / roam: pure config changes, implemented in scripts/idle/devVerbs.lua
     local message, usage = devVerbs[command.verb](state.cfg, command.text)
@@ -2101,6 +2115,17 @@ local function openWindow(mode, window)
 end
 
 local ACTIONS = {}
+
+--- The character-generation link, made on first use (it needs the engine's core module).
+local function chargenLink()
+  if not state.chargenLink then
+    state.chargenLink = chargenLinkMod.new({ core = engine.core() }, {
+      log = function(text, kind) if state.director then state.director:logLine(text, kind) end end,
+      closeModes = function() uiClose() end,
+    })
+  end
+  return state.chargenLink
+end
 state.actions = ACTIONS   -- the dev channel's `tap` verb drives the same walk_to path
 
 function ACTIONS.cycle_mode()
@@ -2250,6 +2275,13 @@ function state.walkToPick(pick, nx, ny)
   state.director:pushDirective('walk_to', intent)
   state.director:logLine('Tap: ' .. tapMove.describe(intent), 'info')
   return true
+end
+
+--- The app confirmed a character sheet: send it to the global script that applies it.
+function ACTIONS.chargen(payload)
+  if type(payload) ~= 'table' then return false, 'no character sheet' end
+  local ok, message = chargenLink():request(payload.sheet or payload, payload.finish ~= false)
+  return ok, message
 end
 
 function ACTIONS.talk_nearest() return state.director:pushDirective('talk') ~= nil end
@@ -2414,6 +2446,10 @@ end
 --- The GLOBAL warden reports back on an economy request (see `Executor:_requestEconomy`).
 --- A player script cannot remove items or create gold, so "did it actually happen?" is only
 --- answerable here -- and a silent failure would look exactly like a working trade.
+local function onChargenApplied(event)
+  pcall(function() chargenLink():onApplied(event) end)
+end
+
 local function onEconomyApplied(event)
   if not state.director then return end
   pcall(function()
@@ -2439,6 +2475,7 @@ return {
     DialogueResponse = onDialogueResponse,
     IdleOpenMW_GuardianApplied = onGuardianApplied,
     IdleOpenMW_EconomyApplied = onEconomyApplied,
+    IdleOpenMW_ChargenApplied = onChargenApplied,
   },
   -- the console HUD drives the brain through this
   interfaceName = 'IdleOpenMW',

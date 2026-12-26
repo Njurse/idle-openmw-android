@@ -5,6 +5,8 @@
 -- this manifest has drifted from what is on disk.
 return {
   'tests.spec.activityLog_spec',
+  'tests.spec.chargen_spec',
+  'tests.spec.chargen_apply_spec',
   'tests.spec.appPayload_spec',
   'tests.spec.feed_spec',
   'tests.spec.appInventory_spec',

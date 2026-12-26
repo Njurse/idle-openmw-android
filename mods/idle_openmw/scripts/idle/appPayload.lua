@@ -58,6 +58,8 @@ M.COMMANDS = {
   converse = 'converse',
   topic = 'topic',
   goodbye = 'goodbye',
+  -- the app's character-creation screen confirmed a sheet (scripts/idle/chargen.lua)
+  chargen = 'chargen',
 }
 
 --- The engine window a launcher button opens. `mode` is what ACTIONS.launch needs and `window` is

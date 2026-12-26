@@ -142,6 +142,7 @@ function M.parseCommand(text)
   if verb == 'tapdoor' then return { verb = 'tapdoor', text = rest } end
   if verb == 'act' then return { verb = 'act', text = rest } end
   if verb == 'doors' then return { verb = 'doors', text = rest } end
+  if verb == 'chargen' then return { verb = 'chargen', text = rest } end
   if verb == 'stop' then return { verb = 'stop' } end
   return { verb = 'unknown', text = command }
 end
