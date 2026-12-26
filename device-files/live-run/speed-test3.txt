@@ -1,0 +1,2 @@
+scale 1: sim/real=0.17 | out1=2s in1=3s out2=1s in2=4s out3=3s in3=3s | lua-errors=0 dead-lines=0
+scale 4: sim/real=0.34 | out1=7s in1=TIMEOUTs out2=TIMEOUTs in2=TIMEOUTs out3=TIMEOUTs in3=TIMEOUTs | lua-errors=0 dead-lines=0

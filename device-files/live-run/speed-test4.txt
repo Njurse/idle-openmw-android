@@ -1,0 +1,5 @@
+scale 1: 4 heartbeats, median real interval 5.00s (expect 5/scale = 5.00s)
+scale 2: 9 heartbeats, median real interval 2.50s (expect 5/scale = 2.50s)
+scale 4: 19 heartbeats, median real interval 1.20s (expect 5/scale = 1.25s)
+scale 8: 39 heartbeats, median real interval 0.60s (expect 5/scale = 0.62s)
+scale 10: 49 heartbeats, median real interval 0.50s (expect 5/scale = 0.50s)

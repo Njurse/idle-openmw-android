@@ -895,7 +895,14 @@ local function pollDevCommand()
     print('idle-openmw: economy -> ' .. op .. ' ' .. tostring(first or ''))
     state.executor:_requestEconomy(payload)
   elseif command.verb == 'speed' then
-    print('idle-openmw: speed -> applied by the global script (see its log line)')
+    -- `openmw.world` is global-only: ask the warden (scripts/idleWarden.lua, IdleOpenMW_Speed)
+    local core = engine.core()
+    if core and type(core.sendGlobalEvent) == 'function' then
+      local sent = pcall(core.sendGlobalEvent, 'IdleOpenMW_Speed', { text = command.text or '' })
+      print('idle-openmw: speed -> ' .. (sent and 'sent to the global script' or 'could not send'))
+    else
+      print('idle-openmw: speed -> no sendGlobalEvent')
+    end
   elseif command.verb == 'appcmd' then
     -- appcmd <json>: feed one app command line ({"command":"topic","topic":"background"}) through the
     -- same parser and ACTIONS table the Android bridge uses, with no app attached.

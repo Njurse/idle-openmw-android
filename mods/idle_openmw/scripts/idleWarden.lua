@@ -247,33 +247,38 @@ local function isPaused()
   return nil
 end
 
+local function applySpeed(commandText)
+  -- speed <n>: testing-only simulation speed (scripts/idle/simSpeed.lua). Never persisted: the
+  -- engine resets the scale to 1 on a new game or load.
+  local simSpeed = require('scripts.idle.simSpeed')
+  local world = worldModule()
+  local text = (commandText or ''):match('^%S+%s*(.*)$')
+  local want = simSpeed.clamp(simSpeed.parse(text))
+  if not (world and type(world.setSimulationTimeScale) == 'function') then
+    log('global: this engine has no world.setSimulationTimeScale')
+  elseif not want then
+    local ok, now = pcall(world.getSimulationTimeScale)
+    local core = coreModule()
+    local _, simNow = pcall(function() return core.getSimulationTime() end)
+    log('global: simTime = ' .. tostring(simNow))
+    log('global: speed needs a number (' .. simSpeed.MIN .. '..' .. simSpeed.MAX .. '); applied scale is now ' .. tostring(ok and now))
+  else
+    local ok, err = pcall(world.setSimulationTimeScale, want)
+    log('global: speed -> requested ' .. tostring(want) .. (ok and ' ok' or (' FAILED ' .. tostring(err))))
+    local core = coreModule()
+    local _, applied = pcall(world.getSimulationTimeScale)
+    local _, simNow = pcall(function() return core.getSimulationTime() end)
+    log(('global: speed state: scale before the engine applies the queued change = %s, simTime = %s'):format(tostring(applied), tostring(simNow)))
+  end
+end
+
+eventHandlers['IdleOpenMW_Speed'] = function(data)
+  applySpeed('speed ' .. tostring(type(data) == 'table' and data.text or ''))
+end
+
 --- Run one global-only verb. Returns true when the verb was ours.
 local function runGlobalVerb(verb, commandText)
-  if verb == 'speed' then
-    -- speed <n>: testing-only simulation speed (scripts/idle/simSpeed.lua). Never persisted: the
-    -- engine resets the scale to 1 on a new game or load.
-    local simSpeed = require('scripts.idle.simSpeed')
-    local world = worldModule()
-    local text = (commandText or ''):match('^%S+%s*(.*)$')
-    local want = simSpeed.clamp(simSpeed.parse(text))
-    if not (world and type(world.setSimulationTimeScale) == 'function') then
-      log('global: this engine has no world.setSimulationTimeScale')
-    elseif not want then
-      local ok, now = pcall(world.getSimulationTimeScale)
-      local core = coreModule()
-      local _, simNow = pcall(function() return core.getSimulationTime() end)
-      log('global: simTime = ' .. tostring(simNow))
-      log('global: speed needs a number (' .. simSpeed.MIN .. '..' .. simSpeed.MAX .. '); applied scale is now ' .. tostring(ok and now))
-    else
-      local ok, err = pcall(world.setSimulationTimeScale, want)
-      log('global: speed -> requested ' .. tostring(want) .. (ok and ' ok' or (' FAILED ' .. tostring(err))))
-      local core = coreModule()
-      local _, applied = pcall(world.getSimulationTimeScale)
-      local _, simNow = pcall(function() return core.getSimulationTime() end)
-      log(('global: speed state: scale before the engine applies the queued change = %s, simTime = %s'):format(tostring(applied), tostring(simNow)))
-    end
-    return true
-  end
+  if verb == 'speed' then applySpeed(commandText); return true end
   local world = worldModule()
   if verb == 'unpause' then
     if not world or type(world.unpause) ~= 'function' then
