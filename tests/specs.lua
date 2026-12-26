@@ -70,6 +70,7 @@ return {
   'tests.spec.pathRetry_spec',
   'tests.spec.goalCommit_spec',
   'tests.spec.chaseCap_spec',
+  'tests.spec.survival_spec',
   'tests.spec.dialogueGuard_spec',
   'tests.spec.conversation_spec',
   'tests.spec.tapDoor_spec',
