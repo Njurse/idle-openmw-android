@@ -1,5 +1,7 @@
 # Architecture
 
+> **Note (2026-12-26):** `portraitUI.lua` was removed. Mentions of it below are historical; the real HUD is the native Android app (`docs/hud-design.md`) and the test-only Lua card is `scripts/debugOverlay.lua`.
+
 ## The one idea
 
 **The brain is a pure function of snapshots to commands.**
@@ -36,7 +38,7 @@ test — fully testable without the game.
 |---|---|---|
 | Core | `scripts/idle/*.lua` | nothing but other core modules |
 | Runtime | `scripts/runtime/*.lua` | an injected `env` table |
-| Scripts | `scripts/idleDirector.lua`, `scripts/portraitUI.lua` | my `env`, `openmw.*` via `engine.lua` |
+| Scripts | `scripts/idleDirector.lua`, `scripts/androidBridge.lua`, `scripts/debugOverlay.lua` | my `env`, `openmw.*` via `engine.lua` |
 
 `runtime/engine.lua` is the *single* module that names `openmw.*`. It caches
 lazily and returns `nil` (never throws) outside OpenMW.

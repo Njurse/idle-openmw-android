@@ -54,7 +54,7 @@ And the one that needed the engine's source rather than a guess: **`openmw.self.
 not draw <weapon>` actually meant. Keeping the pcall's error text is what turned a mystery into a
 one-line fix.
 
-Test suite: **783 specs, 0 failed, 0 pending** on LuaJIT 2.1 / Lua 5.1 / Lua 5.4
+Test suite (count as of this section's writing; the live number is printed by `python tools/run_tests.py`, 1055 on 2026-12-26): **783 specs, 0 failed, 0 pending** on LuaJIT 2.1 / Lua 5.1 / Lua 5.4
 (`python tools/run_tests.py --all`), plus the 1000-hour invariant simulation
 (`python tools/run_tests.py --sim`) with all invariants holding.
 
@@ -219,7 +219,7 @@ This session moved the UI out of Lua and into the app. `docs/android.md` has the
 viewport, that the bridge carries live state between the two halves in one process, and anything
 about framerate or heat.
 
-**Left deliberately undone, in order:** the old Lua console (`scripts/portraitUI.lua`, 769 lines,
-plus a 410-line spec) still ships beside the bridge — removing it is its own step; the short-viewport
+**Left deliberately undone, in order:** (the old Lua console `portraitUI.lua` has since been removed;
+the inventory screen and conversation panel now exist, see `docs/hud-design.md`) the short-viewport
 camera/MyGUI tuning needs a device; and `docs/app-ui.md`'s management screens (journal, inventory,
 map, character sheet, spellbook) are unbuilt.

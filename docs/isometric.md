@@ -4,6 +4,8 @@ An idle game reads best from a fixed, overhead angle: you watch the character
 work, not through their eyes. This is how far that can be taken in this mod, and
 where the wall is.
 
+> **Note (2026-12-26):** this page describes the first, third-person pitch lock. Since then the camera gained a `static` mode (the `Diablo` preset in `scripts/idle/camera.lua`: fixed 45 degree yaw and pitch, camera placed by `scripts/idle/isoFollow.lua` and `isoFraming.lua`) and a roof cutaway (`camera.setCutaway`, engine patch `0008-camera-cutaway.patch`). Read those files for current behaviour; `camera.isometric` still defaults to false until the new view is checked in the game.
+
 ## It is a runtime feature, not an engine patch
 
 The original plan filed the isometric camera under "needs OpenMW C++ work"
