@@ -51,6 +51,7 @@ local registryMod = require('scripts.idle.registry')
 local util = require('scripts.idle.util')
 local chargenLinkMod = require('scripts.runtime.chargenLink')
 local chargenMod = require('scripts.idle.chargen')
+local chargenLink -- assigned further down (needs state/engine/uiClose)
 local aimMod = require('scripts.idle.aim')
 local interactMod = require('scripts.runtime.interact')
 local debugLayoutMod = require('scripts.idle.debugLayout')
@@ -2126,7 +2127,9 @@ end
 local ACTIONS = {}
 
 --- The character-generation link, made on first use (it needs the engine's core module).
-local function chargenLink()
+-- Forward-declared near the top: the dev-command handler (far above) calls it, and a
+-- later `local function` is invisible to code written before it (a nil GLOBAL at runtime).
+chargenLink = function()
   if not state.chargenLink then
     state.chargenLink = chargenLinkMod.new({ core = engine.core() }, {
       log = function(text, kind) if state.director then state.director:logLine(text, kind) end end,
