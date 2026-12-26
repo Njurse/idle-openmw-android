@@ -81,12 +81,15 @@ final class ChargenScreen extends LinearLayout {
 
         title = HudKit.text(context, "", Palette.GOLD_BRIGHT, 15f, Typeface.BOLD);
         addView(title, HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f));
+        addView(new Divider(context, Palette.GILT), HudKit.margins(
+                HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f), context, 0, 5, 0, 0));
 
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         body = new LinearLayout(context);
         body.setOrientation(VERTICAL);
         scroll.addView(body, new ScrollView.LayoutParams(HudKit.MATCH, HudKit.WRAP));
+        scroll.setBackgroundDrawable(new Ornament.Frame(context, Ornament.WELL));
         addView(scroll, HudKit.margins(HudKit.linear(HudKit.MATCH, 0, 1f), context, 0, 6, 0, 6));
 
         LinearLayout foot = new LinearLayout(context);
@@ -124,6 +127,17 @@ final class ChargenScreen extends LinearLayout {
     }
 
     private static String pretty(String id) {
+        // the game's own skill names, not the record ids
+        switch (id) {
+            case "bluntweapon": return "Blunt Weapon";
+            case "handtohand": return "Hand-to-hand";
+            case "heavyarmor": return "Heavy Armor";
+            case "mediumarmor": return "Medium Armor";
+            case "lightarmor": return "Light Armor";
+            case "longblade": return "Long Blade";
+            case "shortblade": return "Short Blade";
+            default: break;
+        }
         if (id.isEmpty()) {
             return id;
         }
