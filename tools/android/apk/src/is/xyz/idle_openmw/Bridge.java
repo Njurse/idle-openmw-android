@@ -69,6 +69,18 @@ public final class Bridge {
         public InventoryModel inventory = InventoryModel.EMPTY;
         public float carried;
         public float capacity;
+        /**
+         * The conversation (scripts/idle/conversation.lua, payload `conversation`). Topics are
+         * {name, "1" if heard in this conversation else "0"}; `convWired` is false when the engine
+         * build cannot select a topic (patch 0007), and the view says so.
+         */
+        public boolean convActive;
+        public boolean convWired;
+        public String convNpc = "";
+        public String convText = "";
+        public String convPending = "";
+        public java.util.List<String[]> convTopics = new java.util.ArrayList<String[]>();
+        public java.util.List<String> convServices = new java.util.ArrayList<String>();
 
         /** True while the engine is asking a character-creation question. */
         public boolean inChargen() {
@@ -198,6 +210,30 @@ public final class Bridge {
                     String message = entry.optString("message", "");
                     if (!message.isEmpty()) {
                         state.feed.add(new String[] {message, entry.optString("level", "info")});
+                    }
+                }
+            }
+
+            JSONObject talk = root.optJSONObject("conversation");
+            if (talk != null && talk.optBoolean("active", false)) {
+                state.convActive = true;
+                state.convWired = talk.optBoolean("wired", false);
+                state.convNpc = talk.optString("npc", "");
+                state.convText = talk.optString("text", "");
+                state.convPending = talk.optString("pending", "");
+                org.json.JSONArray topics = talk.optJSONArray("topics");
+                for (int i = 0; topics != null && i < topics.length(); i++) {
+                    JSONObject topic = topics.optJSONObject(i);
+                    if (topic != null && !topic.optString("name", "").isEmpty()) {
+                        state.convTopics.add(new String[] {topic.optString("name"),
+                                topic.optBoolean("seen", false) ? "1" : "0"});
+                    }
+                }
+                org.json.JSONArray services = talk.optJSONArray("services");
+                for (int i = 0; services != null && i < services.length(); i++) {
+                    String name = services.optString(i, "");
+                    if (!name.isEmpty()) {
+                        state.convServices.add(name);
                     }
                 }
             }

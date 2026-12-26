@@ -67,6 +67,9 @@ public final class Palette {
     public static final int GOLD_BRIGHT = argb(232, 183, 92);
     /** Ink on vellum -- text drawn straight onto the papyrus rather than onto a dark panel. */
     public static final int INK = argb(72, 51, 22);
+    /** The dialogue window's topic link blue, and the dimmer one for a topic already heard. */
+    public static final int TOPIC = argb(112, 126, 207);
+    public static final int TOPIC_SEEN = argb(92, 100, 156);
 
     /** Deepest panel tone, for gradients and the inside of inset wells. */
     public static final int EBONY_DEEP = argb(14, 11, 7);

@@ -45,8 +45,12 @@ import java.util.Locale;
  */
 public final class AppUi {
 
-    /** The share of the free height the game gets: about a third and a bit, per the mockup. */
-    public static final float VIEWPORT_SHARE = 0.36f;
+    /**
+     * The share of the height the layout hands out by weight (the stat strip, ticker and debug line
+     * take their own wrap height first), tuned so the game lands on the TOP THIRD of the screen and
+     * the HUD gets the lower two thirds. Measured on a 1080x2400 phone: 0.43 gives ~33% of the screen.
+     */
+    public static final float VIEWPORT_SHARE = 0.43f;
 
     /**
      * The twelve orders as (id, label). The IDs are the contract with the mod
@@ -100,6 +104,9 @@ public final class AppUi {
         private final ChargenStrip chargen;
         private final PortraitCard portrait;
         private final InventoryPanel inventory;
+        private final ConversationPanel conversation;
+        private final LinearLayout talkRow;
+        private final PortraitCard talkPortrait;
         private final ActivityTicker ticker;
         private final DebugDrawer debug;
         private final Activity activity;
@@ -160,6 +167,32 @@ public final class AppUi {
             });
             inventory.setVisibility(View.GONE);
             frameRoot.addView(inventory, HudKit.margins(
+                    HudKit.linear(HudKit.MATCH, 0, (1f - VIEWPORT_SHARE) * 100f), activity,
+                    8, 6, 8, 0));
+
+            // The conversation takes the orders panel's place (and size) while the engine's Dialogue
+            // window is open: the NPC, their line, the topics, Goodbye -- and the player's portrait.
+            talkRow = new LinearLayout(activity);
+            talkRow.setOrientation(LinearLayout.HORIZONTAL);
+            conversation = new ConversationPanel(activity, new ConversationPanel.Host() {
+                @Override
+                public void send(String json) {
+                    if (Shell.this.sink != null) {
+                        Shell.this.sink.send(json);
+                    }
+                }
+
+                @Override
+                public void say(String line) {
+                    Shell.this.ticker.push(line);
+                }
+            });
+            talkRow.addView(conversation, HudKit.linear(0, HudKit.MATCH, 3.75f));
+            talkPortrait = new PortraitCard(activity);
+            talkRow.addView(talkPortrait, HudKit.margins(HudKit.linear(0, HudKit.MATCH, 1.05f),
+                    activity, 6, 0, 0, 0));
+            talkRow.setVisibility(View.GONE);
+            frameRoot.addView(talkRow, HudKit.margins(
                     HudKit.linear(HudKit.MATCH, 0, (1f - VIEWPORT_SHARE) * 100f), activity,
                     8, 6, 8, 0));
 
@@ -235,8 +268,32 @@ public final class AppUi {
             }
         }
 
+        /** Swap the orders panel for the conversation (or back). The inventory yields to a conversation. */
+        private void showConversation(boolean open) {
+            if (open == (talkRow.getVisibility() == View.VISIBLE)) {
+                return;
+            }
+            if (open) {
+                showInventory(false);
+            }
+            panel.setVisibility(open ? View.GONE : View.VISIBLE);
+            talkRow.setVisibility(open ? View.VISIBLE : View.GONE);
+            if (open) {
+                talkRow.setAlpha(0f);
+                talkRow.setTranslationY(HudKit.dp(activity, 28));
+                talkRow.animate().alpha(1f).translationY(0f).setDuration(220).start();
+            }
+        }
+
         /** The back button: closes the inventory when it is open. True when it handled the press. */
         public boolean handleBack() {
+            if (talkRow.getVisibility() == View.VISIBLE) {
+                // back is Goodbye: leaving the screen must not leave the Dialogue window held open
+                if (sink != null) {
+                    sink.send("{\"command\":\"goodbye\"}");
+                }
+                return true;
+            }
             if (inventory.getVisibility() == View.VISIBLE) {
                 showInventory(false);
                 return true;
@@ -326,6 +383,11 @@ public final class AppUi {
             portrait.setCharacter(state.playerName,
                     state.level >= 0 ? "lvl " + state.level : "");
             portrait.setHealth(state.health);
+            talkPortrait.setCharacter(state.playerName,
+                    state.level >= 0 ? "lvl " + state.level : "");
+            talkPortrait.setHealth(state.health);
+            conversation.bind(state);
+            showConversation(state.convActive);
             if (!state.feed.isEmpty()) {
                 // The mod's own feed (goal changes, health warnings, log entries) wins over the
                 // lone lastLog line, which stays as the fallback for older payloads.

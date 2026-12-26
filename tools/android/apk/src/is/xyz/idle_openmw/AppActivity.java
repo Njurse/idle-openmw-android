@@ -63,7 +63,19 @@ public class AppActivity extends Activity {
                 shell.applyState(state);
             }
         });
+        // Debug entry for the emulator: `am start -n .../.AppActivity --ez talk true [--ez wired true]`
+        // opens the canned conversation, so the TALK view can be photographed without an engine.
+        // The `talk` order does the same from the UI. Preview builds only: this is the no-engine
+        // activity, and the real engine reports its own conversation.
+        android.content.Intent launch = getIntent();
+        if (launch != null && launch.getBooleanExtra("talk", false)) {
+            preview.startTalk(launch.getBooleanExtra("wired", false));
+        }
         Bridge.deliver(preview.report(), false);
+        // `--ez chargen true` opens character creation without an engine, for screenshots.
+        if (launch != null && launch.getBooleanExtra("chargen", false)) {
+            shell.showCreator(true, true);
+        }
     }
 
     @Override

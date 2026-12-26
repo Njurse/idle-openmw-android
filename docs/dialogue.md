@@ -60,3 +60,19 @@ python tools/run_tests.py --only runtime      # readJournalTopics / readPanel
 
 The panel contract gained `journalTopics` (`tests/spec/runtime_spec.lua`), and
 `uiModel.talkRows` renders it (`tests/spec/uiModel_spec.lua`).
+
+## Driving the Dialogue window from Lua (engine patch 0007)
+
+Until now topic selection was impossible from Lua. `tools/dev/engine-build/patches/0007-lua-dialogue-select.patch`
+(178 lines, 6 files) adds to `openmw.ui`: `_dialogueState()` (open, inChoice, goodbye, `topics[]`, `choices[]`),
+`_dialogueSelectTopic(name)`, `_dialogueAnswer(id)` and `_dialogueGoodbye()`. The verbs are queued with
+`luaManager->addAction` like every other UI mutation, and `DialogueWindow` re-checks when they run: the topic
+must be in the window's own list (case-insensitive) and a pending choice blocks Goodbye. They reuse the
+click handlers (`onSelectListItem` / `onChoiceActivated` / `onGoodbyeActivated`), so services open their own
+windows exactly as a click does.
+
+The mod feature-detects them (`idleDirector.lua` `dialogueApi()`); without the patch a tapped topic is only
+recorded and `conversation.wired` is false. NOT applied to any build tree yet, and not compiled: verified by
+reading the source and by `patch --dry-run` against `.research/openmw`. To test later: apply with
+`apply-patches.sh`, build, open Dialogue with a `talk` order, then `{"command":"topic","topic":"background"}`
+should append the NPC's answer and fire `DialogueResponse`.

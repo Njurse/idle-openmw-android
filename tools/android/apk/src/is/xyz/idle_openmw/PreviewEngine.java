@@ -51,6 +51,77 @@ final class PreviewEngine {
     }
 
     private final List<Piece> pieces = new ArrayList<>();
+
+    // --- a canned conversation, so the TALK view can be used and photographed without an engine ---
+    private static final String[][] LINES = {
+        { "background", "I am Arrille. I keep this tradehouse, and I hear everything that passes through Seyda Neen. Mind the mudcrabs on the road." },
+        { "latest rumors", "They say the Census and Excise men are asking after a prisoner who was let out of the Imperial ship. A man could do worse than keep his head down." },
+        { "Seyda Neen", "A poor little port, but the guard keeps it quiet. Fargoth the Bosmer drinks too much, and Hrisskar will tell you she is the best fighter here." },
+        { "Fargoth", "Sneaky little Bosmer. He has a ring he is proud of. I would not trust him with my coin purse." },
+        { "my trade", "Mostly I sell rope, lanterns and cheap spirits. I will also buy your spare blades, if they are not too notched." },
+    };
+    private boolean talking;
+    private boolean wired;
+    private String said = "Welcome, outlander. Looking for rooms? Or just warming your hands?";
+    private String pending = "";
+    private final List<String> heard = new ArrayList<>();
+
+    /** Open the canned conversation (the `talk` order, or an adb extra); `wired` mimics patch 0007. */
+    void startTalk(boolean wiredTopics) {
+        talking = true;
+        wired = wiredTopics;
+        pending = "";
+        heard.clear();
+        said = "Welcome, outlander. Looking for rooms? Or just warming your hands?";
+    }
+
+    private JSONObject conversation() throws JSONException {
+        JSONObject c = new JSONObject();
+        if (!talking) {
+            return c.put("active", false);
+        }
+        JSONArray topics = new JSONArray();
+        for (String name : heard) {
+            topics.put(new JSONObject().put("name", name).put("seen", true));
+        }
+        for (String[] line : LINES) {
+            if (!heard.contains(line[0])) {
+                topics.put(new JSONObject().put("name", line[0]).put("seen", false));
+            }
+        }
+        JSONArray services = new JSONArray().put("Barter").put("Repair").put("Travel");
+        return c.put("active", true).put("npc", "Arrille").put("text", said)
+                .put("pending", wired ? "" : pending).put("wired", wired).put("topics", topics)
+                .put("services", services).put("holding", true);
+    }
+
+    private boolean handleTalk(String verb, JSONObject command) {
+        if ("talk".equals(verb)) {
+            startTalk(wired);
+            return true;
+        }
+        if (!talking) {
+            return false;
+        }
+        if ("goodbye".equals(verb)) {
+            talking = false;
+            return true;
+        }
+        if ("topic".equals(verb)) {
+            String topic = command.optString("topic", "");
+            pending = topic;
+            for (String[] line : LINES) {
+                if (line[0].equals(topic) && wired) {
+                    said = line[1];
+                    if (!heard.contains(topic)) {
+                        heard.add(topic);
+                    }
+                }
+            }
+            return true;
+        }
+        return false;
+    }
     private final List<String> pinned = new ArrayList<>();
 
     PreviewEngine() {
@@ -74,6 +145,9 @@ final class PreviewEngine {
             JSONObject command = new JSONObject(commandJson);
             JSONObject payload = command.optJSONObject("payload");
             String verb = command.optString("command", "");
+            if (handleTalk(verb, command)) {
+                return report();
+            }
             if (payload == null) {
                 return null;
             }
@@ -169,6 +243,7 @@ final class PreviewEngine {
             }
             inventory.put("pinned", pins);
             root.put("inventory", inventory);
+            root.put("conversation", conversation());
             return root.toString();
         } catch (JSONException e) {
             return Bridge.FIXTURE;

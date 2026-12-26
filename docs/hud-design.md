@@ -96,3 +96,40 @@ bash tools/android/tests/ui-loop.sh --avd Medium_Phone
 The `idle_openmw` AVD has no system image, so use `Medium_Phone`. Flags `--no-build --no-boot`
 just shoot the running build; `python tools/android/tests/read_screen.py <png>` reads one back as
 numbers. Output lands in `build/device/` (see [android.md](android.md)).
+
+## Layout: the top third, the lower two thirds
+
+`AppUi.VIEWPORT_SHARE` hands the game the TOP THIRD of the screen (0.43 of the weighted height, because
+the stat strip, ticker and debug line take their own height first; measured 33% on 1080x2400). Everything
+below is HUD: stat strip, then ONE of these in the same slot, then the ticker.
+
+- the **orders panel** (Doing now + the twelve tiles + portrait),
+- the **inventory** (`InventoryPanel`),
+- the **conversation** (`ConversationPanel` + a second `PortraitCard`), whenever the engine's Dialogue window is open.
+
+## The conversation view
+
+Appears by itself when the payload says `conversation.active` (scripts/idle/conversation.lua); the app
+announces it with `{"command":"converse"}` so the mod holds the Dialogue window open (the 8 s auto-close in
+`dialogueGuard` is suspended until Goodbye or 60 s with no taps). Back is Goodbye.
+
+- **header**: `IN CONVERSATION`, the NPC's name in bright gold, a gilt `Divider`.
+- **scroll** (`Ornament.SCROLL`): papyrus fill, dark ink, the NPC's current line (read from the engine's own
+  dialogue records via the `DialogueResponse` infoId). A tapped-but-unanswered topic shows as "You ask about ...".
+- **services**: gold tiles (Barter, Repair, Travel...) from `servicesOffered`; a tap sends them as a topic.
+- **topics**: blue links (112,126,207) on an ebony well, heard ones dimmer and first. A tap sends
+  `{"command":"topic","topic":"..."}`; **Goodbye** sends `{"command":"goodbye"}`.
+- **honesty**: `conversation.wired` is false unless the engine carries patch 0007 (see
+  [dialogue.md](dialogue.md)); the view then shows "preview: topics not wired" beside TOPICS.
+
+## Morrowind look pass (all drawn in code, no resources)
+
+`Ornament.Frame` now has a soft inner shadow on plates and scrolls, gilt corner flourishes on plates, a raised
+bevel on tiles (light top/left, dark bottom/right) and a `SCROLL` weight (papyrus, ink trim). `Divider` is the
+section rule (a fading hairline with a diamond). Order tiles keep their press and active tints.
+
+## Previewing the conversation without an engine
+
+`am start -n is.xyz.idle_openmw/.AppActivity --ez talk true [--ez wired true]` opens a canned conversation
+with Arrille (`PreviewEngine`); the Talk tile does the same from the UI. `wired true` mimics patch 0007, so
+topics answer and move to the "heard" state.
