@@ -157,3 +157,18 @@ camera (`state.camPos` is cleared). `camera.interior.enabled = false` opts out.
    - `apps/openmw/mwlua/camerabindings.cpp` — one binding, `camera.setCutaway(heightAboveActor, radius)`,
      (0 = off), so the Lua side stays the single decision-maker and this module only picks the numbers.
    Fade by alpha over ~0.3 s rather than popping. Cost: moderate C++ and a rebuild of the Android engine.
+
+## Cutaway engine patch (0008-camera-cutaway.patch)
+
+Implemented as proposed, but with a per-fragment discard instead of a node mask: Morrowind buildings are one
+mesh, so no per-node mask can separate a roof from its walls. `camera.setCutaway(height, radius)` stores the values in
+`RenderingManager`; each frame they reach the shared `cutaway` uniform (`SharedUniformStateUpdater`, world z =
+player z + height, radius squared), and `files/shaders/compatibility/objects.frag` discards fragments above that z within
+`radius` of the player (xy), using `osg_ViewMatrixInverse` and the existing `playerPos` uniform. Radius 0 is off and is the
+default, so nothing changes until Lua calls it. `getCutaway()` returns `height, radius`. Terrain, sky and water are
+untouched. The GLES single-object shaders (patch 0003, Android) are NOT patched yet.
+
+Lua side: `camera.cutaway = { enabled, height = 180, radius = 1500, exterior = false }` and `camera.interior.useIso`.
+When the binding exists, interiors keep the static iso view with the cutaway instead of the third-person fallback; the
+director switches it off (`setCutaway(0, 0)`) whenever the plan has none. Dev verb: `camera cutaway on|off|<height> <radius>`.
+Needs a live check: that ceilings vanish without holes in walls, and what the chosen height does to tall rooms.

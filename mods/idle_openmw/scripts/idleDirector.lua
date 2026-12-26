@@ -252,7 +252,16 @@ local function applyCamera(phaseId)
     viewport = cameraViewport(cam),
     fov = cameraFov(cam),
     interior = playerInInterior(),
+    cutawayAvailable = cam ~= nil and type(cam.setCutaway) == 'function',
   })
+  -- the cutaway is engine state that outlives a plan: switch it off whenever the plan has none
+  local wantCut = plan.apply and plan.cutaway or nil
+  if (wantCut ~= nil) or state.cutawayOn then
+    pcall(function()
+      if wantCut then cam.setCutaway(wantCut.height, wantCut.radius) else cam.setCutaway(0, 0) end
+    end)
+    state.cutawayOn = wantCut ~= nil
+  end
   if not plan.apply then return end
 
   if plan.mode == 'static' then

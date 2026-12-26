@@ -1,0 +1,156 @@
+--- a/apps/openmw/mwlua/camerabindings.cpp	2026-12-26 04:49:14.726519400 -0800
++++ b/apps/openmw/mwlua/camerabindings.cpp	2026-12-26 04:50:09.416618600 -0800
+@@ -1,5 +1,7 @@
+ #include "camerabindings.hpp"
+ 
++#include <tuple>
++
+ #include <components/lua/luastate.hpp>
+ #include <components/lua/utilpackage.hpp>
+ #include <components/misc/finitevalues.hpp>
+@@ -73,6 +75,14 @@
+         api["getExtraRoll"] = [camera]() { return -camera->getExtraRoll(); };
+         api["getProjectionOffset"] = [renderingManager]() { return renderingManager->getProjectionOffset(); };
+ 
++        // Roof/ceiling cutaway (idle-openmw patch 0005). radius <= 0 = off, which is the default.
++        api["setCutaway"] = [renderingManager](const FiniteFloat height, const FiniteFloat radius) {
++            renderingManager->setCutaway(height, radius);
++        };
++        api["getCutaway"] = [renderingManager]() {
++            return std::make_tuple(renderingManager->getCutawayHeight(), renderingManager->getCutawayRadius());
++        };
++
+         api["getThirdPersonDistance"] = [camera]() { return camera->getCameraDistance(); };
+         api["setPreferredThirdPersonDistance"]
+             = [camera](const FiniteFloat v) { camera->setPreferredCameraDistance(v); };
+--- a/apps/openmw/mwrender/renderingmanager.cpp	2026-12-26 04:49:14.937518800 -0800
++++ b/apps/openmw/mwrender/renderingmanager.cpp	2026-12-26 04:49:37.833021800 -0800
+@@ -738,6 +738,8 @@
+             float windSpeed = mSky->getBaseWindSpeed();
+             mSharedUniformStateUpdater->setWindSpeed(windSpeed);
+             mSharedUniformStateUpdater->setPlayerPos(playerPos);
++            mSharedUniformStateUpdater->setCutaway(playerPos.z() + mCutawayHeight,
++                mCutawayRadius > 0.f ? mCutawayRadius * mCutawayRadius : 0.f);
+         }
+ 
+         updateNavMesh();
+--- a/apps/openmw/mwrender/renderingmanager.hpp	2026-12-26 04:49:14.899518200 -0800
++++ b/apps/openmw/mwrender/renderingmanager.hpp	2026-12-26 04:49:37.832020800 -0800
+@@ -287,6 +287,16 @@
+         }
+         osg::Vec2f getProjectionOffset() const { return mProjectionOffset; }
+ 
++        /// Roof/ceiling cutaway: hide object geometry more than `height` units above the player within
++        /// `radius` units of them. radius <= 0 switches it off (the default).
++        void setCutaway(float height, float radius)
++        {
++            mCutawayHeight = height;
++            mCutawayRadius = radius;
++        }
++        float getCutawayHeight() const { return mCutawayHeight; }
++        float getCutawayRadius() const { return mCutawayRadius; }
++
+     private:
+         void updateTextureFiltering();
+         void updateAmbient();
+@@ -354,6 +364,8 @@
+ 
+         float mNearClip;
+         float mViewDistance;
++        float mCutawayHeight = 0.f;
++        float mCutawayRadius = 0.f;
+         bool mFieldOfViewOverridden;
+         float mFieldOfViewOverride;
+         float mFieldOfView;
+--- a/components/sceneutil/stateupdater.cpp	2026-12-26 04:49:17.047091900 -0800
++++ b/components/sceneutil/stateupdater.cpp	2026-12-26 04:49:37.824022000 -0800
+@@ -93,6 +93,7 @@
+         stateset->addUniform(new osg::Uniform("windSpeed", 0.0f));
+         stateset->addUniform(new osg::Uniform("playerPos", osg::Vec3f(0.f, 0.f, 0.f)));
+         stateset->addUniform(new osg::Uniform("useTreeAnim", false));
++        stateset->addUniform(new osg::Uniform("cutaway", osg::Vec2f{}));
+     }
+ 
+     void SharedUniformStateUpdater::apply(osg::StateSet* stateset, osg::NodeVisitor* nv)
+@@ -103,6 +104,7 @@
+         stateset->getUniform("screenRes")->set(mScreenRes);
+         stateset->getUniform("windSpeed")->set(mWindSpeed);
+         stateset->getUniform("playerPos")->set(mPlayerPos);
++        stateset->getUniform("cutaway")->set(mCutaway);
+     }
+ 
+     void SharedUniformStateUpdater::setNear(float near)
+@@ -130,6 +132,11 @@
+         mPlayerPos = playerPos;
+     }
+ 
++    void SharedUniformStateUpdater::setCutaway(float heightZ, float radiusSq)
++    {
++        mCutaway = osg::Vec2f(heightZ, radiusSq);
++    }
++
+     void StateUpdater::setDefaults(osg::StateSet* stateset)
+     {
+         if (mWireframe)
+--- a/components/sceneutil/stateupdater.hpp	2026-12-26 04:49:17.010093700 -0800
++++ b/components/sceneutil/stateupdater.hpp	2026-12-26 04:49:37.805021500 -0800
+@@ -71,6 +71,10 @@
+ 
+         void setPlayerPos(osg::Vec3f playerPos);
+ 
++        /// Roof/ceiling cutaway (docs/isometric.md): fragments of the object shaders above world height
++        /// `heightZ` and within sqrt(radiusSq) of the player (horizontally) are discarded. radiusSq <= 0 = off.
++        void setCutaway(float heightZ, float radiusSq);
++
+     private:
+         float mNear = 0.f;
+         float mFar = 0.f;
+@@ -78,6 +82,7 @@
+         float mSkyBlendingStartCoef = 0.f;
+         osg::Vec3f mPlayerPos;
+         osg::Vec2f mScreenRes;
++        osg::Vec2f mCutaway;
+     };
+ 
+     class StateUpdater : public StateSetUpdater
+--- a/files/lua_api/openmw/camera.lua	2026-12-26 04:49:16.068356700 -0800
++++ b/files/lua_api/openmw/camera.lua	2026-12-26 04:49:37.834021000 -0800
+@@ -203,6 +203,16 @@
+ -- @function [parent=#camera] getBaseFieldOfView
+ -- @return #number
+ 
++--- Hide object geometry (roofs, ceilings, upper floors) more than `height` units above the player within
++-- `radius` units of them. Radius 0 switches it off (default). Added by the idle-openmw fork.
++-- @function [parent=#camera] setCutaway
++-- @param #number height
++-- @param #number radius
++
++--- Return the current cutaway as height, radius
++-- @function [parent=#camera] getCutaway
++-- @return #number, #number
++
+ --- Return the current field of view vertical angle in radians
+ -- @function [parent=#camera] getFieldOfView
+ -- @return #number
+--- a/files/shaders/compatibility/objects.frag	2026-12-26 04:49:15.297308700 -0800
++++ b/files/shaders/compatibility/objects.frag	2026-12-26 04:49:37.833021800 -0800
+@@ -113,8 +113,19 @@
+ varying vec3 orthoDepthMapCoord;
+ #endif
+ 
++uniform vec3 playerPos;
++uniform vec2 cutaway; // x: world height above which to cut, y: radius squared around the player (0 = off)
++
+ void main()
+ {
++    if (cutaway.y > 0.0)
++    {
++        vec3 cutWorldPos = (osg_ViewMatrixInverse * vec4(passViewPos, 1.0)).xyz;
++        vec2 cutOffset = cutWorldPos.xy - playerPos.xy;
++        if (cutWorldPos.z > cutaway.x && dot(cutOffset, cutOffset) < cutaway.y)
++            discard;
++    }
++
+ #if @particleOcclusion
+     applyOcclusionDiscard(orthoDepthMapCoord, texture2D(orthoDepthMap, orthoDepthMapCoord.xy * 0.5 + 0.5).r);
+ #endif

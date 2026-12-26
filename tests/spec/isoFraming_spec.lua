@@ -146,3 +146,54 @@ describe('idle.isoFraming', function()
     end)
   end)
 end)
+
+describe('idle.camera cutaway', function()
+  local camera = require('scripts.idle.camera')
+  local devVerbs = require('scripts.idle.devVerbs')
+  local function iso() return camera.applyPreset({ isometric = true }) end
+
+  it('without the engine binding an interior still uses the third-person fallback and no cutaway', function()
+    local plan = camera.plan({ cfg = iso(), phase = 'world', interior = true })
+    assert.equals('third', plan.mode)
+    assert.is_nil(plan.cutaway)
+  end)
+
+  it('with the binding an interior keeps the static iso view and cuts the roof', function()
+    local plan = camera.plan({ cfg = iso(), phase = 'world', interior = true, cutawayAvailable = true })
+    assert.equals('static', plan.mode)
+    assert.equals('interior', plan.place)
+    assert.is_true(plan.cutaway.height > 0 and plan.cutaway.radius > 0)
+  end)
+
+  it('outdoors there is no cutaway unless asked for', function()
+    local cfg = iso()
+    assert.is_nil(camera.plan({ cfg = cfg, phase = 'world', cutawayAvailable = true }).cutaway)
+    cfg.cutaway = { exterior = true }
+    assert.is_table(camera.plan({ cfg = cfg, phase = 'world', cutawayAvailable = true }).cutaway)
+  end)
+
+  it('useIso=false or cutaway.enabled=false keeps the third-person fallback', function()
+    local cfg = iso()
+    cfg.interior = { useIso = false }
+    assert.equals('third', camera.plan({ cfg = cfg, phase = 'world', interior = true, cutawayAvailable = true }).mode)
+    cfg = iso()
+    cfg.cutaway = { enabled = false }
+    local plan = camera.plan({ cfg = cfg, phase = 'world', interior = true, cutawayAvailable = true })
+    assert.equals('third', plan.mode)
+    assert.is_nil(plan.cutaway)
+  end)
+
+  it('dev verb: camera cutaway on|off|<height> <radius>', function()
+    local cfg = { camera = iso() }
+    devVerbs.camera(cfg, 'cutaway off')
+    assert.is_false(cfg.camera.cutaway.enabled)
+    devVerbs.camera(cfg, 'cutaway 250 900')
+    assert.is_true(cfg.camera.cutaway.enabled)
+    assert.equals(250, cfg.camera.cutaway.height)
+    assert.equals(900, cfg.camera.cutaway.radius)
+    local plan = camera.plan({ cfg = cfg.camera, phase = 'world', interior = true, cutawayAvailable = true })
+    assert.equals(250, plan.cutaway.height)
+    local _, usage = devVerbs.camera(cfg, 'cutaway sideways')
+    assert.is_string(usage)
+  end)
+end)

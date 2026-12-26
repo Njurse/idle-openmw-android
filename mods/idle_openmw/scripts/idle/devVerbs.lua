@@ -37,6 +37,17 @@ function M.camera(cfg, text)
   elseif op == 'distance' then
     local d = tonumber(rest)
     if d then cam.distance = d; cam.distanceExplicit = true end  -- an explicit distance overrides framing
+  elseif op == 'cutaway' then
+    -- camera cutaway on | off | <height> <radius>   (needs the fork engine; otherwise a no-op)
+    cam.cutaway = cam.cutaway or {}
+    local a, b = rest:match('^(%S+)%s*(%S*)$')
+    if a == 'on' then cam.cutaway.enabled = true
+    elseif a == 'off' then cam.cutaway.enabled = false
+    elseif tonumber(a) and tonumber(b) then
+      cam.cutaway.enabled = true
+      cam.cutaway.height = tonumber(a)
+      cam.cutaway.radius = math.max(0, tonumber(b))
+    else return nil, 'camera cutaway needs on|off|<height> <radius>' end
   elseif op == 'frame' then
     -- camera frame <fraction>: character height as a fraction of the viewport height (0.04..0.6);
     -- `camera frame` alone re-enables viewport framing (drops an explicit distance)
@@ -51,7 +62,7 @@ function M.camera(cfg, text)
   elseif op == 'smoothing' then
     cam.smoothing = tonumber(rest) or cam.smoothing
   else
-    return nil, 'camera needs on|off|iso|static|third|smoothing <0..1>|pitch <radians>|yaw <radians|free>|distance <units>|frame [fraction]'
+    return nil, 'camera needs on|off|iso|static|third|smoothing <0..1>|pitch <radians>|yaw <radians|free>|distance <units>|frame [fraction]|cutaway on|off|<height> <radius>'
   end
   return describeCamera(cam)
 end

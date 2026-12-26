@@ -287,7 +287,9 @@ M.defaults = {
     -- `camera distance <u>` (distanceExplicit) overrides it; `camera frame` restores it.
     framing = { enabled = true, fraction = 0.14, anchor = 0.08 },
     -- Inside a building the static view sees only roofs; fall back to third person there.
-    interior = { enabled = true, pitch = 0.4887, distance = 320 },
+    interior = { enabled = true, pitch = 0.4887, distance = 320 },   -- useIso: nil = follow the engine's cutaway
+    -- Roof/ceiling cutaway (engine patch 0005, camera.setCutaway): used only when the engine has it.
+    cutaway = { enabled = true, height = 180, radius = 1500, exterior = false },
     inManual = false,   -- keep the lock even while the human is driving
   },
 }

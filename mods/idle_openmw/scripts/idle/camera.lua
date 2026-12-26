@@ -62,6 +62,11 @@ M.ISO_PRESET = { isometric = true, mode = 'static', pitch = 45 * M.RAD, yaw = 45
 --: always sits INSIDE the room. That is the cell-based fallback: pure Lua, no engine patch.
 M.INTERIOR_PLAN = { mode = 'third', pitch = 28 * M.RAD, distance = 320 }
 
+--: Cutaway defaults: hide geometry more than 180 units above the player's origin (a head is ~128;
+--: Morrowind ceilings are 250+) within 1500 units of them.
+M.CUTAWAY_HEIGHT = 180
+M.CUTAWAY_RADIUS = 1500
+
 M.MIN_DISTANCE = 64
 M.MAX_DISTANCE = 8192
 
@@ -88,6 +93,7 @@ end
 ---   viewport? table, -- { width, height } of the game view (ui.screenSize); nil = 16:9
 ---   fov?    number,  -- vertical field of view, radians (camera.getFieldOfView); nil = 60 deg
 ---   interior? boolean, -- the player's cell is an interior (cell.isExterior == false)
+---   cutawayAvailable? boolean, -- the engine has camera.setCutaway (fork patch 0005)
 --- }
 --- @return { apply = boolean, reason? = string, pitch?, distance?, yaw? }
 function M.plan(input)
@@ -111,7 +117,13 @@ function M.plan(input)
   -- third-person camera (it stops at the first wall). Config: camera.interior = { mode, pitch,
   -- distance, enabled = false to opt out }.
   local interiorCfg = type(cfg.interior) == 'table' and cfg.interior or {}
-  if input.interior == true and interiorCfg.enabled ~= false then
+  -- With the engine's cutaway (roofs and ceilings hidden around the player) the static iso view
+  -- works indoors too, so the third-person fallback is only for engines without it
+  -- (camera.interior.useIso = false forces the fallback anyway).
+  local cutCfg = type(cfg.cutaway) == 'table' and cfg.cutaway or {}
+  local cutawayOk = input.cutawayAvailable == true and cutCfg.enabled ~= false
+  local isoIndoors = cutawayOk and interiorCfg.useIso ~= false
+  if input.interior == true and interiorCfg.enabled ~= false and not isoIndoors then
     local pitch = num(interiorCfg.pitch, M.INTERIOR_PLAN.pitch)
     local distance = num(interiorCfg.distance, M.INTERIOR_PLAN.distance)
     distance = math.max(M.MIN_DISTANCE, math.min(M.MAX_DISTANCE, distance))
@@ -131,7 +143,11 @@ function M.plan(input)
     plan.height = num(cfg.height, nil)
     -- a static camera has no character heading to follow, so it needs SOME yaw
     plan.yaw = num(cfg.yaw, 45 * M.RAD)
-    plan.place = 'exterior'
+    plan.place = input.interior == true and 'interior' or 'exterior'
+    -- Cut the roof away indoors (and outdoors only when asked: an exterior building has no interior mesh).
+    if cutawayOk and (input.interior == true or cutCfg.exterior == true) then
+      plan.cutaway = { height = num(cutCfg.height, M.CUTAWAY_HEIGHT), radius = num(cutCfg.radius, M.CUTAWAY_RADIUS) }
+    end
     -- Framing: distance + a screen-space look-at shift from the viewport, unless the caller
     -- pinned an explicit distance (`camera distance <u>`) or turned framing off.
     local framing = type(cfg.framing) == 'table' and cfg.framing or nil
