@@ -217,6 +217,24 @@ local function readYaw(env)
   return 0
 end
 
+--- The player's known spells as { id, name } rows, sorted by id (pcall-guarded: a failure reads as none).
+function M.readSpells(env, actor)
+  local out = {}
+  local spells = safe(env.types and env.types.Actor and env.types.Actor.spells, actor)
+  if not util.isObject(spells) then return out end
+  local ok = pcall(function()
+    for _, spell in pairs(spells) do
+      local id = type(spell) == 'string' and spell or (util.isObject(spell) and spell.id)
+      if type(id) == 'string' then
+        out[#out + 1] = { id = id, name = util.isObject(spell) and type(spell.name) == 'string' and spell.name or nil }
+      end
+    end
+  end)
+  if not ok then return {} end
+  table.sort(out, function(a, b) return a.id < b.id end)
+  return out
+end
+
 function M.readPlayer(env, opts)
   opts = opts or {}
   local self = env.self or {}
@@ -254,6 +272,7 @@ function M.readPlayer(env, opts)
     skills = readSkills(env, actor),
     attributes = readAttributes(env, actor),
     inventory = inventory,
+    spells = M.readSpells(env, actor),
     quests = M.readQuests(env, actor),
     position = point(self.position) or { x = 0, y = 0, z = 0 },
     yaw = readYaw(env),

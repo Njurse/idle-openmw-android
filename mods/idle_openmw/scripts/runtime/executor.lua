@@ -43,6 +43,7 @@ Executor.__index = Executor
 -- Retry/recovery of a failed walk (isMoving, _recover, ...) lives in its own file.
 require('scripts.runtime.moveRecovery').install(Executor)
 require('scripts.runtime.combatDrive').install(Executor)
+require('scripts.runtime.survivalDrive').install(Executor)
 local pathRetry = require('scripts.idle.pathRetry')
 
 --- @param env engine facade (scripts/runtime/engine.lua:env)
@@ -770,6 +771,9 @@ function Executor:_execute(command, now)
     else
       self:log('Need to rest (open the rest menu)', 'warn')
     end
+
+  elseif command.type == 'survival' then
+    self:_survival(command)
 
   elseif command.type == 'useItem' then
     -- Restoratives heal to the SAME target the guardian uses, so the two agree.

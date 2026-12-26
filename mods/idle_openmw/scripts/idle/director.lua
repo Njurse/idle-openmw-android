@@ -59,6 +59,8 @@ local LEVEL_UP_RETRY_SECONDS = 600   -- sim seconds before a level-up that did n
 local goalScoring = require('scripts.idle.goalScoring')
 local townSeek = require('scripts.idle.townSeek')
 local chaseCap = require('scripts.idle.chaseCap')
+local survivalState = require('scripts.idle.survivalState')
+local survival = require('scripts.idle.survival')
 local pathRetry = require('scripts.idle.pathRetry')
 local settlement = require('scripts.idle.settlement')
 local goalCommit = require('scripts.idle.goalCommit')
@@ -671,6 +673,18 @@ function Director:tick(dt, snapshot)
         end
       end
     end
+  end
+
+  -- A Morrowind character does not fight to zero: potion, healing spell, then (only when death is
+  -- otherwise certain) an Intervention or Recall (scripts/idle/survival.lua). Goes FIRST.
+  self.survivalState = self.survivalState or survivalState.new()
+  local rescue = survivalState.decide(self.survivalState, view, snapshot, self.time)
+  if rescue then
+    self:logLine(('Survival: %s'):format(tostring(rescue.reason)), 'warn')
+    self.counters.survival = (self.counters.survival or 0) + 1
+    local rescueCommands = survival.commands(rescue)
+    for _, command in ipairs(commands) do rescueCommands[#rescueCommands + 1] = command end
+    commands = rescueCommands
   end
 
   local changed = (chosen ~= self.goal)
