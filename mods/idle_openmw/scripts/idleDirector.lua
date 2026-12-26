@@ -25,6 +25,8 @@ local observer = require('scripts.runtime.observer')
 local executorMod = require('scripts.runtime.executor')
 local cellLabelMod = require('scripts.idle.cellLabel')
 local dialogueGuardMod = require('scripts.idle.dialogueGuard')
+local conversationMod = require('scripts.idle.conversation')
+local worldsenseMod = require('scripts.idle.worldsense')
 local directorMod = require('scripts.idle.director')
 local configMod = require('scripts.idle.config')
 local uiModel = require('scripts.idle.uiModel')
@@ -91,6 +93,12 @@ local state = {
     sinceIntervention = nil,    -- sim seconds since the last rescue (nil = never)
   },
 }
+
+--- The app's conversation view state (scripts/idle/conversation.lua), built lazily.
+local function conversationState()
+  state.conversation = state.conversation or conversationMod.new()
+  return state.conversation
+end
 
 -- ---------------------------------------------------------------------------
 -- wiring
@@ -1896,8 +1904,15 @@ local function update(dt)
       end
       -- a Dialogue the idle brain opened would pause the world forever (dt = 0): close it
       state.dialogueGuard = state.dialogueGuard or dialogueGuardMod.new()
+      -- the app's conversation view keeps the window open until Goodbye or a minute of no taps
+      local conversation = conversationState()
+      conversationMod.tick(conversation, (function()
+        for _, mode in ipairs(modes or {}) do if mode == 'Dialogue' then return true end end
+        return false
+      end)())
       if dialogueGuardMod.step(state.dialogueGuard, modes,
-          { auto = not (state.director and state.director:isManual()) }) == 'close' then
+          { auto = not (state.director and state.director:isManual()),
+            hold = conversationMod.holding(conversation) }) == 'close' then
         print('idle-openmw: closing a Dialogue window that stayed open')
         uiClose({ mode = 'Dialogue' })
         if state.director then state.director:noteTalkDone() end
@@ -1998,6 +2013,41 @@ end
 -- the console API (driven by portraitUI.lua)
 -- ---------------------------------------------------------------------------
 
+-- ---------------------------------------------------------------------------
+-- the app's conversation view (scripts/idle/conversation.lua)
+-- ---------------------------------------------------------------------------
+
+--- Engine patch 0007 (tools/dev/engine-build/patches) adds ui._dialogueState/SelectTopic/Answer/
+--- Goodbye. Feature-detected, never assumed: without the patch the topic is only RECORDED and the
+--- app says "topics not wired in this build".
+local function dialogueApi()
+  local ui = engine.ui()
+  if ui and type(ui._dialogueState) == 'function' and type(ui._dialogueSelectTopic) == 'function'
+      and type(ui._dialogueGoodbye) == 'function' then
+    return ui
+  end
+  return nil
+end
+
+--- What the engine itself lists to say right now ({ {topic=name}, ... }), or nil when unpatched.
+local function engineTopics()
+  local ui = dialogueApi()
+  if not ui then return nil end
+  local ok, report = pcall(ui._dialogueState)
+  if not ok or type(report) ~= 'table' or report.open ~= true then return nil end
+  local out = {}
+  for _, name in ipairs(type(report.topics) == 'table' and report.topics or {}) do
+    if type(name) == 'string' then out[#out + 1] = { topic = name } end
+  end
+  return out
+end
+
+--- The conversation section of the panel.
+local function conversationPanel(journalTopics)
+  local wiredTopics = engineTopics()
+  return conversationMod.project(conversationState(), wiredTopics or journalTopics, wiredTopics ~= nil)
+end
+
 --- The full panel snapshot the HUD renders. Shape: scripts/idle/uiModel.lua.
 local function panel()
   if not state.director then return nil end
@@ -2015,6 +2065,7 @@ local function panel()
     capabilities = state.capabilities,
     dialogue = fromDirector.dialogue,
     topics = fromDirector.topics,
+    conversation = conversationPanel(fromEngine.journalTopics),
     log = fromDirector.log,
     feed = state.feed and state.feed:recent(6) or {},
     pinnedSlots = fromDirector.pinnedSlots,
@@ -2063,6 +2114,39 @@ function ACTIONS.pause()
   state.director:setMode(state.director:isManual() and 'auto' or 'manual')
   applyControlOverride()
   if state.director:isManual() then pcall(function() self:enableAI(false) end) end
+  return true
+end
+
+--- The app is showing its conversation view: hold the Dialogue window open for it.
+function ACTIONS.converse()
+  conversationMod.touch(conversationState())
+  return true
+end
+
+--- A topic tapped in the app. Selected for real when the engine is patched (0007); otherwise only
+--- recorded, which the panel reports as wired = false so the app can say so.
+function ACTIONS.topic(payload)
+  local conversation = conversationState()
+  local topic, why = conversationMod.requestTopic(conversation, payload and payload.topic)
+  if not topic then return false, why end
+  local ui = dialogueApi()
+  if not ui then
+    if state.director then state.director:logLine(('Asked about %s (topics not wired in this build)'):format(topic)) end
+    return true
+  end
+  local ok = pcall(ui._dialogueSelectTopic, topic)
+  if state.director then state.director:logLine(('Asked about %s'):format(topic)) end
+  return ok
+end
+
+--- Goodbye from the app: end the hold and close the window (the engine's own Goodbye when wired).
+function ACTIONS.goodbye()
+  local conversation = conversationState()
+  conversationMod.goodbye(conversation)
+  local ui = dialogueApi()
+  local closed = ui and pcall(ui._dialogueGoodbye)
+  if not closed then uiClose({ mode = 'Dialogue' }) end
+  if state.director then state.director:noteTalkDone() end
   return true
 end
 
@@ -2278,9 +2362,40 @@ local function onKeyPress(code, modifiers)
   return false
 end
 
+--- The line an NPC just spoke, from the engine's own dialogue records (dialoguebindings.cpp:
+--- core.dialogue.<store>.records[recordId].infos[].id/.text). Nil when it cannot be read.
+local function spokenText(parsed)
+  local core = engine.core()
+  local dialogueRecords = core and core.dialogue
+  if not (dialogueRecords and parsed and parsed.recordId and parsed.infoId) then return nil end
+  local store = dialogueRecords[parsed.kind]
+  local record = store and store.records and store.records[parsed.recordId]
+  if not record then return nil end
+  for _, info in ipairs(record.infos) do
+    if info.id == parsed.infoId then return info.text end
+  end
+  return nil
+end
+
 local function onDialogueResponse(event)
   if not state.director then return end
   pcall(function() state.director:onDialogue(event) end)
+  pcall(function()
+    local parsed = require('scripts.idle.dialogue').parse(event)
+    if not parsed then return end
+    -- the speaker's name and services: the nearest talk target when it IS the speaker, else the
+    -- record itself (userdata, so never type()-tested: scripts/idle/util.lua isObject)
+    local actor = event.actor
+    local nearest = state.snapshot and state.snapshot.world and state.snapshot.world.nearest
+    local talk = nearest and nearest.talk
+    local info = { text = spokenText(parsed) }
+    if talk and talk.object == actor then
+      info.npc, info.services = talk.name, conversationMod.serviceList(talk.services, worldsenseMod.SERVICE_KEYS)
+    elseif actor then
+      info.npc = actor.name or actor.recordId
+    end
+    conversationMod.observe(conversationState(), parsed, info)
+  end)
 end
 
 --- The GLOBAL warden (scripts/idleWarden.lua) reports back after a rescue. Drop

@@ -1,0 +1,178 @@
+diff --git a/apps/openmw/mwbase/windowmanager.hpp b/apps/openmw/mwbase/windowmanager.hpp
+--- a/apps/openmw/mwbase/windowmanager.hpp
++++ b/apps/openmw/mwbase/windowmanager.hpp
+@@ -408,6 +408,11 @@
+         virtual bool isWindowVisible(std::string_view windowId) const = 0;
+         virtual std::vector<std::string_view> getAllWindowIds() const = 0;
+         virtual std::vector<std::string_view> getAllowedWindowIds(MWGui::GuiMode mode) const = 0;
++        // FORK (0007): drive the open Dialogue window from Lua. All three are no-ops (false) unless a
++        // Dialogue window is open, and a topic must be one the window actually lists.
++        virtual bool luaDialogueSelectTopic(std::string_view topic) = 0;
++        virtual bool luaDialogueAnswer(int choice) = 0;
++        virtual bool luaDialogueGoodbye() = 0;
+     };
+ }
+ 
+diff --git a/apps/openmw/mwgui/dialogue.cpp b/apps/openmw/mwgui/dialogue.cpp
+--- a/apps/openmw/mwgui/dialogue.cpp
++++ b/apps/openmw/mwgui/dialogue.cpp
+@@ -762,6 +762,47 @@
+         updateTopics();
+     }
+ 
++    // FORK (0007). A topic is accepted only if the window lists it right now, so a stale or invented
++    // name from a script is refused instead of reaching the dialogue manager. The click path
++    // (onSelectListItem) is reused, which also routes Barter/Travel/etc. to their own windows.
++    bool DialogueWindow::luaSelectTopic(std::string_view topic)
++    {
++        if (mGoodbye || MWBase::Environment::get().getDialogueManager()->isInChoice())
++            return false;
++        for (size_t i = 0; i < mTopicsList->getItemCount(); ++i)
++        {
++            const std::string& name = mTopicsList->getItemNameAt(i);
++            if (!name.empty() && Misc::StringUtils::ciEqual(name, topic))
++            {
++                onSelectListItem(name, static_cast<int>(i));
++                return true;
++            }
++        }
++        return false;
++    }
++
++    bool DialogueWindow::luaAnswerChoice(int choice)
++    {
++        for (const auto& entry : MWBase::Environment::get().getDialogueManager()->getChoices())
++        {
++            if (entry.second == choice)
++            {
++                onChoiceActivated(choice);
++                return true;
++            }
++        }
++        return false;
++    }
++
++    bool DialogueWindow::luaGoodbye()
++    {
++        // a pending choice must be answered first, exactly as the Goodbye button refuses then
++        if (MWBase::Environment::get().getDialogueManager()->isInChoice() && !mGoodbye)
++            return false;
++        onGoodbyeActivated();
++        return true;
++    }
++
+     void DialogueWindow::onGoodbyeActivated()
+     {
+         MWBase::Environment::get().getDialogueManager()->goodbyeSelected();
+diff --git a/apps/openmw/mwgui/dialogue.hpp b/apps/openmw/mwgui/dialogue.hpp
+--- a/apps/openmw/mwgui/dialogue.hpp
++++ b/apps/openmw/mwgui/dialogue.hpp
+@@ -162,6 +162,11 @@
+ 
+         void onClose() override;
+ 
++        // FORK (0007): what a player clicks, as calls (see windowmanager.hpp luaDialogue*).
++        bool luaSelectTopic(std::string_view topic);
++        bool luaAnswerChoice(int choice);
++        bool luaGoodbye();
++
+         std::string_view getWindowIdForLua() const override { return "Dialogue"; }
+ 
+     protected:
+diff --git a/apps/openmw/mwgui/windowmanagerimp.cpp b/apps/openmw/mwgui/windowmanagerimp.cpp
+--- a/apps/openmw/mwgui/windowmanagerimp.cpp
++++ b/apps/openmw/mwgui/windowmanagerimp.cpp
+@@ -2658,6 +2658,21 @@
+         return it->second->isVisible();
+     }
+ 
++    bool WindowManager::luaDialogueSelectTopic(std::string_view topic)
++    {
++        return mDialogueWindow->isVisible() && mDialogueWindow->luaSelectTopic(topic);
++    }
++
++    bool WindowManager::luaDialogueAnswer(int choice)
++    {
++        return mDialogueWindow->isVisible() && mDialogueWindow->luaAnswerChoice(choice);
++    }
++
++    bool WindowManager::luaDialogueGoodbye()
++    {
++        return mDialogueWindow->isVisible() && mDialogueWindow->luaGoodbye();
++    }
++
+     std::vector<std::string_view> WindowManager::getAllWindowIds() const
+     {
+         std::vector<std::string_view> res;
+diff --git a/apps/openmw/mwgui/windowmanagerimp.hpp b/apps/openmw/mwgui/windowmanagerimp.hpp
+--- a/apps/openmw/mwgui/windowmanagerimp.hpp
++++ b/apps/openmw/mwgui/windowmanagerimp.hpp
+@@ -410,6 +410,9 @@
+         bool isWindowVisible(std::string_view windowId) const override;
+         std::vector<std::string_view> getAllWindowIds() const override;
+         std::vector<std::string_view> getAllowedWindowIds(GuiMode mode) const override;
++        bool luaDialogueSelectTopic(std::string_view topic) override;
++        bool luaDialogueAnswer(int choice) override;
++        bool luaDialogueGoodbye() override;
+ 
+     private:
+         unsigned int mOldUpdateMask;
+diff --git a/apps/openmw/mwlua/uibindings.cpp b/apps/openmw/mwlua/uibindings.cpp
+--- a/apps/openmw/mwlua/uibindings.cpp
++++ b/apps/openmw/mwlua/uibindings.cpp
+@@ -15,6 +15,7 @@
+ #include "context.hpp"
+ #include "luamanagerimp.hpp"
+ 
++#include "../mwbase/dialoguemanager.hpp"
+ #include "../mwbase/environment.hpp"
+ #include "../mwbase/windowmanager.hpp"
+ 
+@@ -322,6 +323,47 @@
+                   luaManager->addAction(
+                       [=, window = std::move(window)]() { windowManager->setDisabledByLua(window, disabled); });
+               };
++        // FORK (0007): read and drive the open Dialogue window. State is a read (main thread);
++        // the three verbs are queued like every other UI mutation here and report only that they
++        // were queued -- the window re-checks (and refuses) when the action runs.
++        api["_dialogueState"] = [windowManager](sol::this_state thisState) {
++            sol::table res(thisState, sol::create);
++            bool open = windowManager->isWindowVisible("Dialogue");
++            res["open"] = open;
++            if (!open)
++                return res;
++            MWBase::DialogueManager* dialogue = MWBase::Environment::get().getDialogueManager();
++            res["inChoice"] = dialogue->isInChoice();
++            res["goodbye"] = dialogue->isGoodbye();
++            sol::table topics(thisState, sol::create);
++            int n = 0;
++            for (const std::string& topic : dialogue->getAvailableTopics())
++                topics[++n] = topic;
++            res["topics"] = topics;
++            sol::table choices(thisState, sol::create);
++            n = 0;
++            for (const auto& choice : dialogue->getChoices())
++            {
++                sol::table entry(thisState, sol::create);
++                entry["text"] = choice.first;
++                entry["id"] = choice.second;
++                choices[++n] = entry;
++            }
++            res["choices"] = choices;
++            return res;
++        };
++        api["_dialogueSelectTopic"] = [windowManager, luaManager = context.mLuaManager](std::string topic) {
++            luaManager->addAction(
++                [windowManager, topic = std::move(topic)] { windowManager->luaDialogueSelectTopic(topic); },
++                "Select dialogue topic");
++        };
++        api["_dialogueAnswer"] = [windowManager, luaManager = context.mLuaManager](int choice) {
++            luaManager->addAction([windowManager, choice] { windowManager->luaDialogueAnswer(choice); },
++                "Answer dialogue choice");
++        };
++        api["_dialogueGoodbye"] = [windowManager, luaManager = context.mLuaManager]() {
++            luaManager->addAction([windowManager] { windowManager->luaDialogueGoodbye(); }, "Dialogue goodbye");
++        };
+         api["_isWindowVisible"]
+             = [windowManager](std::string_view window) { return windowManager->isWindowVisible(window); };
+ 

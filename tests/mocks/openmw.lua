@@ -592,6 +592,7 @@ function M.env(spec)
 
   local interfaceCalls = {}
   local uiModesSet = {}
+  local uiModesRemoved = {}
 
   -- Global events the scripts send. The guardian's two rescue actions
   -- (teleport / loadGame) go out this way -- see scripts/idleWarden.lua.
@@ -674,6 +675,7 @@ function M.env(spec)
           uiModesSet[#uiModesSet + 1] = { mode = mode, options = options }
         end,
         getMode = function() return uiModesSet[#uiModesSet] and uiModesSet[#uiModesSet].mode end,
+        removeMode = function(mode) uiModesRemoved[#uiModesRemoved + 1] = mode end,
       },
       MWUI = {
         templates = {
@@ -704,6 +706,7 @@ function M.env(spec)
     _equipmentBySlot = function() return equipmentBySlot end,
     _interfaceCalls = interfaceCalls,
     _uiModesSet = uiModesSet,
+    _uiModesRemoved = uiModesRemoved,
     _cameraCalls = cameraCalls,
     _setUiModes = function(modes) spec.uiModes = modes end,
     _setRayHit = function(hit) spec.rayHit = hit end,

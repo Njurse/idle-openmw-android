@@ -129,6 +129,61 @@ describe('runtime.idleDirector', function()
     end)
   end)
 
+  describe('the app conversation view', function()
+    local TALKING = {
+      classId = 'warrior', position = { x = 0, y = 0, z = 0 }, rotation = 0,
+      cell = { name = 'Balmora', isExterior = true }, uiModes = { 'Dialogue' },
+      actors = { { recordId = 'arrille', position = { x = 300, y = 0, z = 0 } } },
+    }
+
+    it('reports an open conversation, and that topics are not wired without the engine patch', function()
+      withScript(TALKING, function(env, handlers)
+        tick(handlers, 1)
+        handlers.eventHandlers.DialogueResponse({ actor = { recordId = 'arrille' }, type = 'greeting' })
+        handlers.engineHandlers.onUpdate(0.016)
+        local conversation = handlers.interface.panel().conversation
+        assert.is_true(conversation.active)
+        assert.is_false(conversation.wired)
+        assert.is_true(handlers.interface.act('topic', { topic = 'background' }))
+        assert.equals('background', handlers.interface.panel().conversation.pending)
+      end)
+    end)
+
+    it('selects for real when the engine is patched, and says so', function()
+      withScript(TALKING, function(env, handlers)
+        local asked, bye = nil, false
+        env.ui._dialogueState = function() return { open = true, topics = { 'background' } } end
+        env.ui._dialogueSelectTopic = function(topic) asked = topic end
+        env.ui._dialogueGoodbye = function() bye = true end
+        tick(handlers, 1)
+        handlers.eventHandlers.DialogueResponse({ actor = { recordId = 'arrille' }, type = 'greeting' })
+        handlers.engineHandlers.onUpdate(0.016)
+        assert.is_true(handlers.interface.act('topic', { topic = 'background' }))
+        assert.equals('background', asked)
+        assert.is_true(handlers.interface.panel().conversation.wired)
+        assert.is_true(handlers.interface.act('goodbye'))
+        assert.is_true(bye)
+      end)
+    end)
+
+    it('holds the Dialogue window open past the usual auto-close while the app is looking', function()
+      withScript(TALKING, function(env, handlers)
+        tick(handlers, 1)
+        handlers.interface.act('converse')
+        for _ = 1, 600 do handlers.engineHandlers.onUpdate(0.016) end
+        assert.equals(0, #env._uiModesRemoved)
+      end)
+    end)
+
+    it('still auto-closes when no app is looking (the desktop behaviour is unchanged)', function()
+      withScript(TALKING, function(env, handlers)
+        tick(handlers, 1)
+        for _ = 1, 600 do handlers.engineHandlers.onUpdate(0.016) end
+        assert.equals('Dialogue', env._uiModesRemoved[1])
+      end)
+    end)
+  end)
+
   it('equips from the console', function()
     withScript({
       inventory = { { id = 'cuirass', count = 1, value = 300, weight = 40, class = 'Armor', recordType = 1 } },

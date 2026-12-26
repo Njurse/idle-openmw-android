@@ -22,7 +22,7 @@ local M = {}
 
 --- Bumped when the shape changes in a way the app must notice. The app is not required to check it,
 --- but the number is in every payload so a debugging session can say which side is stale.
-M.VERSION = 2
+M.VERSION = 3
 
 --- The app's buttons -> the mod's own verbs.
 ---
@@ -53,6 +53,11 @@ M.COMMANDS = {
   journal = 'launch',
   magic = 'launch',
   map = 'launch',
+  -- the conversation view (scripts/idle/conversation.lua): the app is showing it / tapped a topic /
+  -- said goodbye. Verbs of their own, because an unknown id would be a silent no-op in the director.
+  converse = 'converse',
+  topic = 'topic',
+  goodbye = 'goodbye',
 }
 
 --- The engine window a launcher button opens. `mode` is what ACTIONS.launch needs and `window` is
@@ -153,7 +158,40 @@ function M.project(panel)
     end
   end
 
+  payload.conversation = M.projectConversation(panel.conversation)
+
   return payload
+end
+
+--- The conversation section, defensively copied: strings stay strings, lists stay lists, and an
+--- absent conversation is `{ active = false }` so the app never has to test for nil.
+function M.projectConversation(c)
+  if type(c) ~= 'table' or c.active ~= true then return { active = false } end
+  local out = {
+    active = true,
+    npc = text(c.npc),
+    text = text(c.text),
+    kind = text(c.kind),
+    pending = text(c.pending),
+    -- true only when this engine build can really select topics (engine patch 0007)
+    wired = c.wired == true,
+    holding = c.holding == true,
+    topics = {},
+    services = {},
+  }
+  if type(c.topics) == 'table' then
+    for _, entry in ipairs(c.topics) do
+      if type(entry) == 'table' and type(entry.name) == 'string' and entry.name ~= '' then
+        out.topics[#out.topics + 1] = { name = entry.name, seen = entry.seen == true }
+      end
+    end
+  end
+  if type(c.services) == 'table' then
+    for _, name in ipairs(c.services) do
+      if type(name) == 'string' and name ~= '' then out.services[#out.services + 1] = name end
+    end
+  end
+  return out
 end
 
 --- A line from the app -> a verb the director understands, or nil and why not.
@@ -184,6 +222,14 @@ function M.command(text_)
     local checked, why = appInventory.checkPayload(id, decoded.payload)
     if not checked then return nil, why end
     return { id = id, action = verb, payload = checked }
+  end
+
+  if id == 'topic' then
+    local topic = decoded.topic
+    if type(topic) ~= 'string' or topic == '' or #topic > 64 then
+      return nil, 'topic command names no usable topic'
+    end
+    return { id = id, action = verb, payload = { topic = topic } }
   end
 
   local window = M.WINDOWS[id]

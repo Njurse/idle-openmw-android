@@ -26,11 +26,12 @@ end
 --- Call once per frame.
 --- @param guard table from M.new()
 --- @param modes table|nil the UI mode stack (list of names)
---- @param opts table|nil { auto = boolean (false = the player has the controls), frames = number }
+--- @param opts table|nil { auto = boolean (false = the player has the controls), frames = number,
+---   hold = boolean (the app is showing the conversation: never close; scripts/idle/conversation.lua) }
 --- @return string|nil 'close' on the frame the window should be closed
 function M.step(guard, modes, opts)
   opts = opts or {}
-  if opts.auto == false or not hasDialogue(modes) then
+  if opts.auto == false or opts.hold == true or not hasDialogue(modes) then
     guard.frames = 0
     return nil
   end

@@ -69,6 +69,7 @@ return {
   'tests.spec.goalCommit_spec',
   'tests.spec.chaseCap_spec',
   'tests.spec.dialogueGuard_spec',
+  'tests.spec.conversation_spec',
   'tests.spec.tapDoor_spec',
   'tests.spec.combatMove_spec',
 }
