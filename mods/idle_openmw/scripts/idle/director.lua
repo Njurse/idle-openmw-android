@@ -472,6 +472,13 @@ function Director:_watchQuests(quests)
 end
 
 --- A dialogue window was closed: the talk goal rests for a while (scripts/idle/goalCommit.lua).
+--- The executor judged a target unhittable (expected hit chance under 15%): stop choosing to fight it.
+function Director:banHopeless(key, why)
+  self.chase = self.chase or chaseCap.new()
+  local text = chaseCap.banHopeless(self.chase, key, self.time, why)
+  if text then self:logLine('Avoiding a fight I cannot win: ' .. text, 'info') end
+end
+
 function Director:noteTalkDone()
   self.commit = self.commit or goalCommit.new()
   goalCommit.noteTalkDone(self.commit, self.time)

@@ -107,3 +107,26 @@ describe('idle.combatMove', function()
     end
   end)
 end)
+
+describe('combatMove fatigue recovery', function()
+  local combatMove = require('scripts.idle.combatMove')
+  local function input(fatigue)
+    return { position = { x = 0, y = 0, z = 0 }, target = { x = 100, y = 0, z = 0 }, reach = 128,
+      fatigueFraction = fatigue, yawDelta = 0 }
+  end
+  it('backs off and does not swing when exhausted, until it has recovered', function()
+    local st = combatMove.new(1)
+    local out = combatMove.step(st, 0.1, input(0.2))
+    assert.equals('recover', out.mode)
+    assert.is_false(out.use)
+    assert.is_true(out.movement < 0)
+    -- still tired at 0.5 (hysteresis)
+    assert.equals('recover', combatMove.step(st, 0.1, input(0.5)).mode)
+    -- recovered
+    assert.is_true(combatMove.step(st, 0.1, input(0.9)).mode ~= 'recover')
+  end)
+  it('ignores fatigue when it is not known', function()
+    local st = combatMove.new(1)
+    assert.is_true(combatMove.step(st, 0.1, input(nil)).mode ~= 'recover')
+  end)
+end)

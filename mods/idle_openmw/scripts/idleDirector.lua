@@ -1864,6 +1864,9 @@ local function update(dt)
       if acting then
         state.director:markVisited(snapshot.player.cell and snapshot.player.cell.name)
       end
+      for _, hopeless in ipairs(state.executor:drainHopeless()) do
+        pcall(function() state.director:banHopeless(hopeless.key, hopeless.why) end)
+      end
 
       for slot, id in pairs(state.executor.autoEquipped or {}) do state.director:noteAutoEquip(slot, id) end
       state.executor.autoEquipped = nil

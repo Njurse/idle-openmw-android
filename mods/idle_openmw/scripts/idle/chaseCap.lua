@@ -38,6 +38,16 @@ local function ban(state, key, now, why)
   return why
 end
 
+--- Ban a target the character cannot hurt (expected hit chance ~0): hidden like a far chase, for
+--- `seconds` (default 60), unless it comes close (self-defence still fights back).
+function M.banHopeless(state, key, now, why, seconds)
+  if not key then return nil end
+  state.banned[key] = (now or 0) + (seconds or 60)
+  state.bans = state.bans + 1
+  state.last = { key = key, at = now, why = why }
+  return why
+end
+
 --- Feed once per tick, BEFORE scoring. Mutates `world` (hides banned enemies).
 --- @param state table from M.new()
 --- @param world table  snapshot world: nearest.enemy, enemies

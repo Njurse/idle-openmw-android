@@ -106,3 +106,19 @@ describe('dev verbs for live tests', function()
     assert.equals('{"command":"topic","topic":"Background"}', c.text)
   end)
 end)
+
+describe('hopeless fights', function()
+  local chaseCap = require('scripts.idle.chaseCap')
+  it('bans an unhittable target, but not when it is close (self-defence)', function()
+    local state = chaseCap.new()
+    chaseCap.banHopeless(state, 'rat1', 10, 'skill 5')
+    local world = { nearest = { enemy = { id = 'rat1', name = 'rat', distance = 900 } },
+                    enemies = { { id = 'rat1', name = 'rat', distance = 900 } } }
+    chaseCap.apply(state, world, false, 20)
+    assert.is_nil(world.nearest.enemy)
+    local near = { nearest = { enemy = { id = 'rat1', name = 'rat', distance = 100 } },
+                   enemies = { { id = 'rat1', name = 'rat', distance = 100 } } }
+    chaseCap.apply(state, near, false, 20)
+    assert.is_not_nil(near.nearest.enemy)
+  end)
+end)

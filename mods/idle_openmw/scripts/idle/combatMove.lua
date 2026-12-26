@@ -14,7 +14,7 @@
 --   movement  -1 (back) .. 1 (forward)    side  -1 .. 1 (sign = circling direction)
 --   use       hold the attack control this tick   face  keep the aim on the target
 --   event     'swing' (released this tick) | 'kite' (began a step back) | 'flip' (strafe reversed)
---             | 'retreat' (low health: backing off) | nil
+--             | 'retreat' (low health: backing off) | 'recover' (low fatigue: backing off) | nil
 
 local rngMod = require('scripts.idle.rng')
 
@@ -28,6 +28,8 @@ M.DEFAULTS = {
   band = 10,               -- swing from at most reach + band (live: swings from 160 at reach 128 all missed)
   minRangeFraction = 0.6,  -- closer than reach * this: back off
   flipMin = 1.5, flipMax = 3.0,
+  tiredBelow = 0.35,       -- fatigue fraction under which we stop swinging and back off to recover
+  recoveredAbove = 0.6,    -- ...until fatigue is back above this (hysteresis, so it does not flap)
   faceTolerance = 0.5,     -- radians off-target beyond which we do not swing
   -- per stance: how long to step back after a swing, and the health fraction to back off at
   stance = {
@@ -95,6 +97,23 @@ function M.step(state, dt, input, cfg)
     state.phase, state.phaseUntil = 'ready', 0
     out.event = out.event or 'retreat'
     return out
+  end
+
+  -- exhausted: swinging at low fatigue misses (hit chance scales with 0.75 + 0.5 * fatigue/max,
+  -- scripts/idle/hitChance.lua), so step back and let it recover instead of flailing
+  local fatigueFraction = input.fatigueFraction
+  if type(fatigueFraction) == 'number' then
+    if fatigueFraction < cfg.tiredBelow then state.tired = true
+    elseif fatigueFraction > cfg.recoveredAbove then state.tired = false end
+    if state.tired and distance < reach * 3 then
+      out.mode = 'recover'
+      out.movement = -1
+      out.side = state.side * 0.5
+      out.use = false
+      state.phase, state.phaseUntil = 'ready', 0
+      out.event = out.event or 'recover'
+      return out
+    end
   end
 
   -- out of range: close in (no circling, no swinging)

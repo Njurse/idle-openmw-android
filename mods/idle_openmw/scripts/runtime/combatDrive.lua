@@ -19,6 +19,7 @@ local M = {}
 M.STALE = 3.5        -- seconds without a refresh (the director re-issues the attack once per 2 s tick)
 M.FIST_REACH = 120
 M.BLADE_REACH = 160
+M.HOPELESS_BELOW = 15   -- expected hit chance (percent) under which a fight is not worth starting
 
 local function safeCall(fn, ...)
   local ok, value = pcall(fn, ...)
@@ -55,6 +56,27 @@ function M.install(Executor)
     local fatigue = stats and stats.dynamic and stats.dynamic.fatigue
     if type(fatigue) ~= 'function' or object == nil then return nil end
     return safeCall(function() return fatigue(object).current end)
+  end
+
+  --- Targets the swing log judged unhittable since the last call (the director bans them).
+  function Executor:drainHopeless()
+    local out = self.hopeless or {}
+    self.hopeless = nil
+    return out
+  end
+
+  --- Own fatigue as a fraction of its maximum, or nil.
+  function Executor:_fatigueFractionOfSelf()
+    local types = self.env.types
+    local fatigue = types and types.Actor and types.Actor.stats and types.Actor.stats.dynamic
+      and types.Actor.stats.dynamic.fatigue
+    if type(fatigue) ~= 'function' then return nil end
+    local stat = safeCall(function() return fatigue(self.env.self) end)
+    if not stat then return nil end
+    local current = safeCall(function() return stat.current end)
+    local max = safeCall(function() return stat.base end)
+    if type(current) ~= 'number' or type(max) ~= 'number' or max <= 0 then return nil end
+    return current / max
   end
 
   function Executor:_healthFractionOfSelf()
@@ -156,6 +178,11 @@ function M.install(Executor)
     -- a corpse until the director's next tick dropped the attack. Say so, so a run shows the kill.
     local isDead = self.env.types and self.env.types.Actor and self.env.types.Actor.isDead
     if object ~= nil and type(isDead) == 'function' and safeCall(isDead, object) == true then
+      -- the blow that killed it was still waiting for its result check: it landed
+      if combat.pendingCheck then
+        combat.landed = (combat.landed or 0) + 1
+        combat.pendingCheck = nil
+      end
       self:log(('Defeated %s (%d swings, %d landed, expected %.1f)'):format(
         tostring(combat.id), combat.swings or 0, combat.landed or 0,
         (combat.expectedSum or 0) / 100), 'good')
@@ -173,6 +200,7 @@ function M.install(Executor)
     local out = combatMove.step(combat.mover, dt, {
       position = here, target = there, reach = self:_weaponReach(),
       healthFraction = self:_healthFractionOfSelf(),
+      fatigueFraction = self:_fatigueFractionOfSelf(),
       stance = (self.cfg.behaviour and self.cfg.behaviour.stance) or 'normal',
       yawDelta = aim.yawDelta,
     })
@@ -199,13 +227,24 @@ function M.install(Executor)
       self.applied.attacks = (self.applied.attacks or 0) + 1
       combat.hpBefore = combat.hpAfterLast or self:_healthOf(object)
       combat.fatBefore = combat.fatAfterLast or self:_fatigueOf(object)
-      combat.pendingCheck = now + 1.0
+      combat.pendingCheck = now + 1.2
+      combat.hpMin, combat.fatMin = nil, nil
       self:log(('Swing %d at %s (target health %s, dist %.0f dz %.0f yawErr %.2f reach %.0f)'):format(
         combat.swings, tostring(combat.id), tostring(combat.hpBefore), aim.distance, aim.verticalDistance,
         aim.yawDelta, self:_weaponReach()), 'info')
       local info = self:_hitInfo(object)
       if info then
         combat.expectedSum = (combat.expectedSum or 0) + info.expected
+        -- three swings in a row that cannot land (under 15%): hand the target to the director to avoid
+        combat.hopelessRun = info.expected < M.HOPELESS_BELOW and (combat.hopelessRun or 0) + 1 or 0
+        if combat.hopelessRun >= 3 and not combat.hopelessSent then
+          combat.hopelessSent = true
+          self.hopeless = self.hopeless or {}
+          local key = target.id and tostring(target.id) or (target.name and ('name:' .. tostring(target.name))) or nil
+          self.hopeless[#self.hopeless + 1] = { key = key,
+            why = ('%s: expected hit chance %.0f%% (skill %s vs agility %s)'):format(
+              tostring(combat.id), info.expected, tostring(info.skill), tostring(info.targetAgility)) }
+        end
         self:log(('  chance: %s %s agi %s luck %s fat %s/%s vs agi %s luck %s fat %s/%s => expected %.0f%%'):format(
           info.skillId, tostring(info.skill), tostring(info.agility), tostring(info.luck),
           tostring(info.fatigue and math.floor(info.fatigue)), tostring(info.fatigueMax and math.floor(info.fatigueMax)),
@@ -222,9 +261,17 @@ function M.install(Executor)
       self:log('Backing off: health low', 'warn')
     end
     if out.kiteStarted then self:log('Kite: stepping back', 'info') end
+    if combat.pendingCheck then
+      -- watch the whole window, not one instant: a hit that the target regenerates or that lands
+      -- before the check is still a hit
+      local h, f = self:_healthOf(object), self:_fatigueOf(object)
+      if type(h) == 'number' and (not combat.hpMin or h < combat.hpMin) then combat.hpMin = h end
+      if type(f) == 'number' and (not combat.fatMin or f < combat.fatMin) then combat.fatMin = f end
+    end
     if combat.pendingCheck and now >= combat.pendingCheck then
-      local after = self:_healthOf(object)
-      local fatAfter = self:_fatigueOf(object)
+      local after = combat.hpMin or self:_healthOf(object)
+      local fatAfter = combat.fatMin or self:_fatigueOf(object)
+      combat.hpMin, combat.fatMin = nil, nil
       combat.hpAfterLast = after
       combat.fatAfterLast = fatAfter
       local landed = (type(after) == 'number' and type(combat.hpBefore) == 'number' and after < combat.hpBefore)
