@@ -168,4 +168,63 @@ describe('idle.chargen', function()
     assert.equals(1, #live.races)
     assert.equals(21, #live.classes)
   end)
+
+  describe('defaults and display names', function()
+    it('gives a sheet with no head or hair the first look of its race and sex', function()
+      local clean, errors = chargen.validate(
+        { name = 'Ragnar', race = 'Nord', female = false, class = 'Warrior', birthSign = 'Warwyrd' }, cat)
+      assert.is_nil(next(errors))
+      assert.equals(chargen.looks(cat, 'heads', 'Nord', false)[1].id, clean.head)
+      assert.equals(chargen.looks(cat, 'hairs', 'Nord', false)[1].id, clean.hair)
+      assert.equals('nord', cat.headById[clean.head.lower and clean.head:lower() or clean.head].race:lower())
+    end)
+
+    it('follows the sex and is deterministic', function()
+      local a = chargen.validate({ name = 'A', race = 'Orc', female = true, class = 'Thief', birthSign = 'Fay' }, cat)
+      local b = chargen.validate({ name = 'A', race = 'Orc', female = true, class = 'Thief', birthSign = 'Fay' }, cat)
+      assert.equals(a.head, b.head)
+      assert.is_true(cat.headById[a.head:lower()].female)
+      assert.is_true(cat.hairById[a.hair:lower()].female)
+    end)
+
+    it('keeps a head the sheet names, and still rejects a wrong one', function()
+      local second = chargen.looks(cat, 'heads', 'Nord', false)[2]
+      local clean = chargen.validate(
+        { name = 'R', race = 'Nord', female = false, head = second.id, class = 'Warrior', birthSign = 'Fay' }, cat)
+      assert.equals(second.id, clean.head)
+    end)
+
+    it('accepts birth signs by display name, with or without The, any case', function()
+      for _, text in ipairs({ 'The Warrior', 'the warrior', 'Warrior', 'WARRIOR', 'Warwyrd', 'warwyrd' }) do
+        local clean, errors = chargen.validate(
+          { name = 'R', race = 'Nord', female = false, class = 'Warrior', birthSign = text }, cat)
+        assert.is_nil(next(errors), text)
+        assert.equals('Warwyrd', clean.birthSign)
+      end
+    end)
+
+    it('rejects an unknown sign with a short message that names the choices', function()
+      local clean, errors = chargen.validate(
+        { name = 'R', race = 'Nord', female = false, class = 'Warrior', birthSign = 'The Cheese' }, cat)
+      assert.is_nil(clean)
+      assert.is_true(errors[1]:find('unknown birth sign The Cheese', 1, true) ~= nil)
+      assert.is_true(errors[1]:find('The Warrior', 1, true) ~= nil)
+      assert.is_true(#errors[1] < 400)
+    end)
+
+    it('accepts race and class display names too', function()
+      local clean, errors = chargen.validate(
+        { name = 'R', race = 'dark elf', female = true, class = 'the Witchhunter', birthSign = 'Fay' }, cat)
+      assert.is_nil(next(errors))
+      assert.equals('Dark Elf', clean.race)
+      assert.equals(cat.classById['witchhunter'].id, clean.class)
+    end)
+
+    it('lets the pipe form carry display names through validation', function()
+      local parsed = chargen.parseText('Ragnar|Nord|m|Warrior|The Warrior')
+      local clean, errors = chargen.validate(parsed.sheet, cat)
+      assert.is_nil(next(errors))
+      assert.equals('Warwyrd', clean.birthSign)
+    end)
+  end)
 end)

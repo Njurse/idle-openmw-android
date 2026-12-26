@@ -49,12 +49,37 @@ local function lower(s) return type(s) == 'string' and s:lower() or '' end
 -- catalog
 -- ---------------------------------------------------------------------------
 
+local indexByName
 local function indexBy(list)
   local byLower = {}
   for _, entry in ipairs(list or {}) do
     if entry.id then byLower[lower(entry.id)] = entry end
   end
   return byLower
+end
+
+--- Display names are accepted as well as ids ('The Warrior' for the sign 'Warwyrd'). Compared
+--- case-insensitively and without a leading 'The ', so 'warrior' and 'the warrior' both match.
+local function nameKey(s)
+  s = lower(s):gsub('^%s+', ''):gsub('%s+$', '')
+  return (s:gsub('^the%s+', ''))
+end
+
+indexByName = function(list)
+  local byKey = {}
+  for _, entry in ipairs(list or {}) do
+    if entry.name then
+      local key = nameKey(entry.name)
+      if byKey[key] == nil then byKey[key] = entry end
+    end
+  end
+  return byKey
+end
+
+--- Look a race/class/sign up by id first, then by display name.
+local function find(byId, byName, value)
+  if type(value) ~= 'string' then return nil end
+  return byId[lower(value)] or byName[nameKey(value)]
 end
 
 --- Build a catalog. `source` has the shape of chargenData.lua (races, classes, birthSigns, heads,
@@ -74,6 +99,9 @@ function M.catalog(source)
   cat.signById = indexBy(cat.birthSigns)
   cat.headById = indexBy(cat.heads)
   cat.hairById = indexBy(cat.hairs)
+  cat.raceByName = indexByName(cat.races)
+  cat.classByName = indexByName(cat.classes)
+  cat.signByName = indexByName(cat.birthSigns)
   local set = {}
   for _, s in ipairs(cat.skills) do set[s] = true end
   cat.skillSet = set
@@ -181,7 +209,7 @@ function M.validate(sheet, cat)
   local clean = {}
   clean.name = checkName(sheet.name, errors)
 
-  local race = cat.raceById[lower(sheet.race)]
+  local race = find(cat.raceById, cat.raceByName, sheet.race)
   if race then clean.race = race.id else errors[#errors + 1] = 'unknown race ' .. tostring(sheet.race) end
 
   if type(sheet.female) ~= 'boolean' then
@@ -190,7 +218,9 @@ function M.validate(sheet, cat)
     clean.female = sheet.female
   end
 
-  -- head and hair are optional: left out, the engine keeps the race's default look. When given
+  -- head and hair are optional, but "left out" must not mean "keep whatever the player model
+  -- had": a bypassed new game starts as a dark elf, so a Nord kept a dark elf head. Left out, the
+  -- first head/hair of the race and sex is chosen (catalog order, so deterministic). When given
   -- they must belong to the chosen race and sex, or the character renders bald or headless.
   for _, pair in ipairs({ { 'head', 'headById' }, { 'hair', 'hairById' } }) do
     local key, index = pair[1], pair[2]
@@ -205,18 +235,27 @@ function M.validate(sheet, cat)
       else
         clean[key] = entry.id
       end
+    elseif race and clean.female ~= nil then
+      local list = M.looks(cat, key == 'head' and 'heads' or 'hairs', race.id, clean.female)
+      if list[1] then clean[key] = list[1].id end
     end
   end
 
   if type(sheet.class) == 'table' then
     clean.class = M.checkCustomClass(sheet.class, cat, errors)
   else
-    local class = cat.classById[lower(sheet.class)]
+    local class = find(cat.classById, cat.classByName, sheet.class)
     if class then clean.class = class.id else errors[#errors + 1] = 'unknown class ' .. tostring(sheet.class) end
   end
 
-  local sign = cat.signById[lower(sheet.birthSign)]
-  if sign then clean.birthSign = sign.id else errors[#errors + 1] = 'unknown birth sign ' .. tostring(sheet.birthSign) end
+  local sign = find(cat.signById, cat.signByName, sheet.birthSign)
+  if sign then
+    clean.birthSign = sign.id
+  else
+    local names = {}
+    for _, b in ipairs(cat.birthSigns) do names[#names + 1] = b.name or b.id end
+    errors[#errors + 1] = ('unknown birth sign %s (try: %s)'):format(tostring(sheet.birthSign), table.concat(names, ', '))
+  end
 
   if #errors > 0 then return nil, errors end
   return clean, {}
