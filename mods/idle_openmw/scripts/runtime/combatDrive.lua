@@ -10,6 +10,9 @@
 local combatMove = require('scripts.idle.combatMove')
 local pathfinder = require('scripts.idle.pathfinder')
 local util = require('scripts.idle.util')
+local hitChance = require('scripts.idle.hitChance')
+local gear = require('scripts.idle.gear')
+local equipment = require('scripts.idle.equipment')
 
 local M = {}
 
@@ -78,6 +81,36 @@ function M.install(Executor)
     return M.FIST_REACH
   end
 
+  --- Expected hit chance now (Morrowind's formula, scripts/idle/hitChance.lua) with the numbers it
+  --- used, for the swing log: lets a run tell "unlucky / unskilled" from "the swing is broken".
+  function Executor:_hitInfo(object)
+    local types = self.env.types
+    local me = self.env.self
+    if not (types and me) then return nil end
+    local function attr(actor, id)
+      return safeCall(function() return types.Actor.stats.attributes[id](actor).modified end)
+    end
+    local weapon = self:_findWeapon()
+    local skillId = 'handtohand'
+    if weapon then
+      local record = safeCall(function() return weapon.type.record(weapon) end)
+      local resolved = record and equipment.resolve(weapon.type, record, types) or {}
+      skillId = gear.WEAPON_SKILL[resolved.typeName or ''] or 'longblade'
+    end
+    local skill = safeCall(function() return types.NPC.stats.skills[skillId](me).modified end)
+    local fat = safeCall(function() return types.Actor.stats.dynamic.fatigue(me) end)
+    local tfat = object ~= nil and safeCall(function() return types.Actor.stats.dynamic.fatigue(object) end) or nil
+    local info = {
+      skillId = skillId, skill = skill, agility = attr(me, 'agility'), luck = attr(me, 'luck'),
+      fatigue = fat and fat.current, fatigueMax = fat and (fat.base or fat.current),
+      targetAgility = object ~= nil and attr(object, 'agility') or nil,
+      targetLuck = object ~= nil and attr(object, 'luck') or nil,
+      targetFatigue = tfat and tfat.current, targetFatigueMax = tfat and (tfat.base or tfat.current),
+    }
+    info.expected = hitChance.expected(info)
+    return info
+  end
+
   --- An attack command arrived: fight this target (refreshes the target every call).
   function Executor:_combatEngage(target, now)
     local combat = self.combat
@@ -123,8 +156,9 @@ function M.install(Executor)
     -- a corpse until the director's next tick dropped the attack. Say so, so a run shows the kill.
     local isDead = self.env.types and self.env.types.Actor and self.env.types.Actor.isDead
     if object ~= nil and type(isDead) == 'function' and safeCall(isDead, object) == true then
-      self:log(('Defeated %s (%d swings, %d landed)'):format(
-        tostring(combat.id), combat.swings or 0, combat.landed or 0), 'good')
+      self:log(('Defeated %s (%d swings, %d landed, expected %.1f)'):format(
+        tostring(combat.id), combat.swings or 0, combat.landed or 0,
+        (combat.expectedSum or 0) / 100), 'good')
       self.applied.kills = (self.applied.kills or 0) + 1
       self:_combatEnd()
       return false
@@ -169,6 +203,16 @@ function M.install(Executor)
       self:log(('Swing %d at %s (target health %s, dist %.0f dz %.0f yawErr %.2f reach %.0f)'):format(
         combat.swings, tostring(combat.id), tostring(combat.hpBefore), aim.distance, aim.verticalDistance,
         aim.yawDelta, self:_weaponReach()), 'info')
+      local info = self:_hitInfo(object)
+      if info then
+        combat.expectedSum = (combat.expectedSum or 0) + info.expected
+        self:log(('  chance: %s %s agi %s luck %s fat %s/%s vs agi %s luck %s fat %s/%s => expected %.0f%%'):format(
+          info.skillId, tostring(info.skill), tostring(info.agility), tostring(info.luck),
+          tostring(info.fatigue and math.floor(info.fatigue)), tostring(info.fatigueMax and math.floor(info.fatigueMax)),
+          tostring(info.targetAgility), tostring(info.targetLuck),
+          tostring(info.targetFatigue and math.floor(info.targetFatigue)),
+          tostring(info.targetFatigueMax and math.floor(info.targetFatigueMax)), info.expected), 'info')
+      end
       self:log(('  me (%.0f,%.0f,%.0f) target (%.0f,%.0f,%.0f) from %s; use=%s stance=%s'):format(
         here.x, here.y, here.z, there.x, there.y, there.z,
         (safeCall(function() return object.position end) and 'object' or 'snapshot'),

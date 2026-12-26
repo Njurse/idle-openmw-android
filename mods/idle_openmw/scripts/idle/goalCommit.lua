@@ -95,12 +95,27 @@ function M.observeDamage(state, healthFraction, now)
 end
 
 --- A dialogue was closed (by us or by the player): do not reopen one at once.
-function M.noteTalkDone(state, now) state.talkCooldownUntil = now + M.TALK_COOLDOWN end
+--- Each dialogue closed again soon after the last one waits longer: 90 s, then 5 min, then 15 min
+--- (measured live: the character walked up to the same tavern NPC and reopened Dialogue every ~15 s).
+M.TALK_BACKOFF = { 90, 300, 900 }
+M.TALK_STREAK_WINDOW = 1200   -- a closed dialogue this long after the last one starts the ladder over
+
+function M.noteTalkDone(state, now)
+  if state.lastTalkDone and now - state.lastTalkDone < M.TALK_STREAK_WINDOW then
+    state.talkStreak = (state.talkStreak or 1) + 1
+  else
+    state.talkStreak = 1
+  end
+  state.lastTalkDone = now
+  local step = math.min(state.talkStreak, #M.TALK_BACKOFF)
+  state.talkCooldownUntil = now + M.TALK_BACKOFF[step]
+end
 
 --- Replace `talk` with the best goal that can act when we are in combat or just closed a dialogue.
 --- @return string|nil goal, table|nil row
 function M.guardTalk(state, goal, row, ranked, world, now)
-  if goal ~= 'talk' then return goal, row end
+  -- `quest` walks up to an NPC and opens Dialogue exactly as `talk` does, so it is held back the same way
+  if goal ~= 'talk' and goal ~= 'quest' then return goal, row end
   local enemy = world and world.nearest and world.nearest.enemy
   local threatened = enemy and (enemy.distance or math.huge) < M.TALK_THREAT_RANGE
   local inCombat = threatened or now < (state.combatUntil or 0)
@@ -110,7 +125,7 @@ function M.guardTalk(state, goal, row, ranked, world, now)
   local fight = viable(ranked, 'fight')
   if inCombat and fight then return 'fight', fight end
   for _, r in ipairs(ranked or {}) do
-    if r.id ~= 'talk' and r.id ~= 'idle' and (r.need or 0) > 0 and (r.score or 0) > 0 then
+    if r.id ~= 'talk' and r.id ~= 'quest' and r.id ~= 'idle' and (r.need or 0) > 0 and (r.score or 0) > 0 then
       return r.id, r
     end
   end

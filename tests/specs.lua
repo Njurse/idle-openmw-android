@@ -73,6 +73,7 @@ return {
   'tests.spec.survival_spec',
   'tests.spec.survivalWire_spec',
   'tests.spec.simSpeed_spec',
+  'tests.spec.hitChance_spec',
   'tests.spec.dialogueGuard_spec',
   'tests.spec.conversation_spec',
   'tests.spec.tapDoor_spec',
