@@ -1,0 +1,22 @@
+describe('idle.simSpeed', function()
+  local simSpeed = require('scripts.idle.simSpeed')
+  local uiReport = require('scripts.idle.uiReport')
+
+  it('parses plain and x-suffixed numbers', function()
+    assert.equals(4, simSpeed.parse('4'))
+    assert.equals(2.5, simSpeed.parse(' 2.5x '))
+    assert.is_nil(simSpeed.parse('fast'))
+    assert.is_nil(simSpeed.parse(nil))
+  end)
+
+  it('clamps to a sane range', function()
+    assert.equals(simSpeed.MAX, simSpeed.clamp(500))
+    assert.equals(simSpeed.MIN, simSpeed.clamp(0))
+    assert.equals(3, simSpeed.clamp(3))
+    assert.is_nil(simSpeed.clamp(nil))
+  end)
+
+  it('is a dev verb', function()
+    assert.equals('speed', uiReport.parseCommand('speed 4').verb)
+  end)
+end)
