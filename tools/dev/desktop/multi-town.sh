@@ -18,7 +18,7 @@ for seed in $seeds; do
   echo > "$CMD"
   bash "$REPO/tools/dev/desktop/into-world.sh" --cell "$cell" >/dev/null 2>&1 || { echo "launch failed for $cell"; continue; }
   sleep 4
-  for c in "camera iso" "stance normal" "roam on"; do echo "$c" > "$CMD"; sleep 3; done
+  for c in "economy give iron longsword 1" "economy give p_restore_health_s 2" "camera iso" "stance normal" "roam on"; do echo "$c" > "$CMD"; sleep 3; done
   sleep "$secs"
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$REPO/tools/dev/desktop/shot-nofocus.ps1" -Out "$OUT/town-$slug.png" -Width 800 >/dev/null 2>&1
   grep "idle-openmw" "$LOG" | grep -E "Swing|Defeated|Survival|Giving up|Arrived|exit ->|goal|->|died|Lua error|error" \
