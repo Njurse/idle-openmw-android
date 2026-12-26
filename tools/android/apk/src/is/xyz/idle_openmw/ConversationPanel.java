@@ -18,8 +18,7 @@ import java.util.List;
  * The TALK view: while the engine's Dialogue window is open this takes the place of the orders panel.
  *
  *   +--------------------------------+---------+
- *   |  CONVERSATION                  | portrait|
- *   |  Arrille          ---<>---     |         |
+ *   |  ====<> ARRILLE <>====         | portrait|
  *   |  [ parchment scroll: the line ]|         |
  *   |  [Barter] [Repair]  (gold tiles)|         |
  *   |  TOPICS   (blue links, dark well)|        |
@@ -43,7 +42,7 @@ final class ConversationPanel extends LinearLayout {
     }
 
     private final Host host;
-    private final TextView npc;
+    private final TitleBar npc;
     private final TextView speech;
     private final ScrollView speechScroll;
     private final LinearLayout services;
@@ -61,12 +60,10 @@ final class ConversationPanel extends LinearLayout {
         setPadding(HudKit.dp(context, 14), HudKit.dp(context, 12), HudKit.dp(context, 14),
                 HudKit.dp(context, 10));
 
-        addView(HudKit.label(context, "In conversation", Palette.GOLD));
-        npc = HudKit.text(context, "", Palette.GOLD_BRIGHT, 20f, Typeface.BOLD);
+        // As in the game: whoever you are talking to is the window's title.
+        npc = new TitleBar(context, "", 17f);
         addView(npc, HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f), context,
-                0, 2, 0, 0));
-        addView(new Divider(context, Palette.GOLD), HudKit.margins(
-                HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f), context, 0, 3, 0, 4));
+                0, 0, 0, 7));
 
         // the NPC's line, on the parchment scroll, in dark ink
         speechScroll = new ScrollView(context);
@@ -74,15 +71,16 @@ final class ConversationPanel extends LinearLayout {
         speechScroll.setPadding(HudKit.dp(context, 12), HudKit.dp(context, 9),
                 HudKit.dp(context, 12), HudKit.dp(context, 9));
         speechScroll.setClipToPadding(true);
+        fadeEdges(speechScroll);
         speech = HudKit.text(context, "", Palette.INK, 14f, Typeface.NORMAL);
         speech.setLineSpacing(HudKit.dp(context, 2.5f), 1f);
         speechScroll.addView(speech);
-        addView(speechScroll, HudKit.linear(HudKit.MATCH, 0, 1f));
+        addView(speechScroll, HudKit.linear(HudKit.MATCH, 0, 1.2f));
 
         services = new LinearLayout(context);
-        services.setOrientation(HORIZONTAL);
+        services.setOrientation(VERTICAL);
         addView(services, HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f), context,
-                0, 7, 0, 0));
+                0, 4, 0, 0));
 
         LinearLayout head = new LinearLayout(context);
         head.setOrientation(HORIZONTAL);
@@ -91,6 +89,8 @@ final class ConversationPanel extends LinearLayout {
         topicsNote = HudKit.text(context, "", Palette.AMBER, 10f, Typeface.ITALIC);
         head.addView(topicsNote, HudKit.margins(HudKit.linear(HudKit.WRAP, HudKit.WRAP, 0f),
                 context, 8, 0, 0, 0));
+        head.addView(new Divider(context, Palette.GILT), HudKit.margins(
+                HudKit.linear(0, HudKit.WRAP, 1f), context, 10, 0, 0, 0));
         addView(head, HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f), context,
                 0, 7, 0, 3));
 
@@ -98,8 +98,11 @@ final class ConversationPanel extends LinearLayout {
         topicScroll.setBackgroundDrawable(new Ornament.Frame(context, Ornament.WELL));
         topicList = new LinearLayout(context);
         topicList.setOrientation(VERTICAL);
+        int rim = HudKit.dp(context, 2);
+        topicScroll.setPadding(rim, rim, rim, rim);
+        fadeEdges(topicScroll);
         topicScroll.addView(topicList);
-        addView(topicScroll, HudKit.linear(HudKit.MATCH, 0, 1.25f));
+        addView(topicScroll, HudKit.linear(HudKit.MATCH, 0, 1.3f));
 
         TextView goodbye = HudKit.plate(context, "Goodbye", new Runnable() {
             @Override
@@ -108,9 +111,16 @@ final class ConversationPanel extends LinearLayout {
                 ConversationPanel.this.host.say("You take your leave.");
             }
         });
-        goodbye.setTextSize(14f);
-        addView(goodbye, HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.dp(context, 40), 0f),
+        goodbye.setTextSize(15f);
+        goodbye.setTextColor(Palette.PARCHMENT);
+        addView(goodbye, HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.dp(context, 44), 0f),
                 context, 0, 7, 0, 0));
+    }
+
+    /** More text above or below fades out instead of being cut through the middle of a line. */
+    private static void fadeEdges(ScrollView scroll) {
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(HudKit.dp(scroll.getContext(), 22));
     }
 
     /** Draw the conversation from a state; call with convActive=false to reset the announcement. */
@@ -124,12 +134,15 @@ final class ConversationPanel extends LinearLayout {
             announced = true;
             host.send("{\"command\":\"converse\"}");
         }
-        npc.setText(state.convNpc.isEmpty() ? "Someone" : state.convNpc);
+        npc.setTitle(state.convNpc.isEmpty() ? "Someone" : state.convNpc);
         String line = state.convText.isEmpty() ? "..." : state.convText;
         if (!state.convPending.isEmpty()) {
-            line += "\n\n\u2014 You ask about \u201C" + state.convPending + "\u201D";
+            line += "\n\u2014 You ask about \u201C" + state.convPending + "\u201D";
         }
-        speech.setText(line);
+        if (!line.contentEquals(speech.getText())) {
+            speech.setText(line);
+            speechScroll.scrollTo(0, 0);
+        }
         topicsNote.setText(state.convWired ? "" : "preview: topics not wired");
 
         String key = state.convServices.toString() + state.convTopics.size() + state.convWired;
@@ -146,7 +159,17 @@ final class ConversationPanel extends LinearLayout {
     private void fillServices(List<String> names) {
         services.removeAllViews();
         services.setVisibility(names.isEmpty() ? GONE : VISIBLE);
+        // Three to a row at equal width: a long list wraps instead of running off the panel.
+        LinearLayout row = null;
+        int inRow = 0;
         for (final String name : names) {
+            if (row == null || inRow == 3) {
+                row = new LinearLayout(getContext());
+                services.addView(row, HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f),
+                        getContext(), -3, 3, -3, 0));
+                inRow = 0;
+            }
+            inRow++;
             TextView tile = HudKit.plate(getContext(), name, new Runnable() {
                 @Override
                 public void run() {
@@ -154,9 +177,9 @@ final class ConversationPanel extends LinearLayout {
                 }
             });
             tile.setTextColor(Palette.GOLD_BRIGHT);
-            tile.setPadding(HudKit.dp(getContext(), 12), 0, HudKit.dp(getContext(), 12), 0);
-            services.addView(tile, HudKit.margins(HudKit.linear(HudKit.WRAP,
-                    HudKit.dp(getContext(), 34), 0f), getContext(), 0, 0, 6, 0));
+            tile.setTextSize(13f);
+            row.addView(tile, HudKit.margins(HudKit.linear(0,
+                    HudKit.dp(getContext(), 40), 1f), getContext(), 3, 0, 3, 0));
         }
     }
 
@@ -172,9 +195,9 @@ final class ConversationPanel extends LinearLayout {
         for (final String[] topic : topics) {
             boolean seen = "1".equals(topic[1]);
             final TextView row = HudKit.text(context, topic[0], seen ? Palette.TOPIC_SEEN
-                    : Palette.TOPIC, 14f, Typeface.NORMAL);
-            row.setPadding(HudKit.dp(context, 12), HudKit.dp(context, 8), HudKit.dp(context, 12),
-                    HudKit.dp(context, 8));
+                    : Palette.TOPIC, 15f, Typeface.NORMAL);
+            row.setPadding(HudKit.dp(context, 12), HudKit.dp(context, 10), HudKit.dp(context, 12),
+                    HudKit.dp(context, 10));
             row.setClickable(true);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override

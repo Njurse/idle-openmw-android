@@ -4,8 +4,10 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -49,6 +51,21 @@ final class HudKit {
         return view;
     }
 
+    /**
+     * The press every control shares: it sinks under the finger and springs back. View properties
+     * only, so nothing is redrawn while it runs.
+     */
+    static void sink(View view, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            view.animate().scaleX(0.95f).scaleY(0.95f).translationY(density(view.getContext()) * 1.5f)
+                    .setDuration(60).setInterpolator(null).start();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            view.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(190)
+                    .setInterpolator(new OvershootInterpolator(2.2f)).start();
+        }
+    }
+
     static LinearLayout.LayoutParams linear(int width, int height, float weight) {
         return new LinearLayout.LayoutParams(width, height, weight);
     }
@@ -66,6 +83,13 @@ final class HudKit {
         button.setGravity(Gravity.CENTER);
         button.setBackgroundDrawable(new Ornament.Frame(context, Ornament.TILE));
         button.setClickable(true);
+        button.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                sink(view, event);
+                return false;
+            }
+        });
         button.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {

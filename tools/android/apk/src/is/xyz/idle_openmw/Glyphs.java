@@ -14,6 +14,8 @@ import android.graphics.RectF;
  */
 final class Glyphs {
 
+    private static final java.util.HashMap<String, Path> CACHE = new java.util.HashMap<>();
+
     private Glyphs() {
     }
 
@@ -26,8 +28,13 @@ final class Glyphs {
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
-        Path p = new Path();
-        switch (id) {
+        // Built once per id and kept: an animated tile redraws its glyph every frame. UI thread only.
+        Path p = CACHE.get(id);
+        boolean fresh = p == null;
+        if (fresh) {
+            p = new Path();
+        }
+        switch (fresh ? id : "") {
             case "wait": // hourglass
                 p.moveTo(-0.6f, -0.9f); p.lineTo(0.6f, -0.9f); p.lineTo(0.6f, -0.6f);
                 p.lineTo(0f, 0f); p.lineTo(0.6f, 0.6f); p.lineTo(0.6f, 0.9f);
@@ -56,11 +63,12 @@ final class Glyphs {
                 p.quadTo(0f, 0.95f, -0.95f, 0f);
                 p.addCircle(0f, 0f, 0.28f, Path.Direction.CW);
                 break;
-            case "attack": // crossed blades
-                p.moveTo(-0.8f, -0.8f); p.lineTo(0.7f, 0.7f);
-                p.moveTo(0.8f, -0.8f); p.lineTo(-0.7f, 0.7f);
-                p.moveTo(-0.15f, 0.35f); p.lineTo(0.35f, -0.15f);
-                p.moveTo(0.15f, 0.35f); p.lineTo(-0.35f, -0.15f);
+            case "attack": // crossed swords: blade, guard, grip and pommel, once each way
+                for (int s = -1; s <= 1; s += 2) {
+                    p.moveTo(s * -0.9f, -0.9f); p.lineTo(s * 0.80f, 0.80f);
+                    p.moveTo(s * 0.14f, 0.70f); p.lineTo(s * 0.70f, 0.14f);
+                    p.addCircle(s * 0.86f, 0.86f, 0.09f, Path.Direction.CW);
+                }
                 break;
             case "flee": // double chevron, running off
                 p.moveTo(-0.8f, -0.7f); p.lineTo(-0.1f, 0f); p.lineTo(-0.8f, 0.7f);
@@ -98,6 +106,9 @@ final class Glyphs {
                 p.moveTo(0.3f, -0.6f); p.lineTo(0.3f, 0.8f);
                 break;
             default:
+                if (!fresh) {
+                    break;
+                }
                 Path item = ItemGlyphs.path(id);
                 if (item != null) {
                     p = item;
@@ -106,6 +117,9 @@ final class Glyphs {
                 p.moveTo(0f, -0.8f); p.lineTo(0.8f, 0f); p.lineTo(0f, 0.8f);
                 p.lineTo(-0.8f, 0f); p.close();
                 break;
+        }
+        if (fresh) {
+            CACHE.put(id, p);
         }
         c.drawPath(p, stroke);
         c.restore();

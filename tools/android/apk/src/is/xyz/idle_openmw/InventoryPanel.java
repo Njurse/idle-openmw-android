@@ -20,7 +20,7 @@ import java.util.Locale;
  * them put on. A PLATE panel that takes the place of the order panel (see docs/hud-design.md), over
  * a dimmed viewport.
  *
- *   PACK                         14 things   [ Close ]
+ *   ====<> PACK 14 things <>====              [ Close ]
  *   [helm][cuirass][R hand][L hand][greaves][boots]...   worn-slot strip (scrolls sideways)
  *   [ item ][ item ][ item ][ item ]                      the pack, worn first
  *   [ item ][ item ] ...
@@ -51,7 +51,7 @@ final class InventoryPanel extends LinearLayout {
     private static final int COLUMNS = 4;
 
     private final Host host;
-    private final TextView count;
+    private final TitleBar count;
     private final LinearLayout strip;
     private final GridLayout grid;
     private final TextView detailTitle;
@@ -84,21 +84,17 @@ final class InventoryPanel extends LinearLayout {
         // --- header ---
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = HudKit.label(context, "Pack", Palette.GOLD_BRIGHT);
-        title.setTextSize(11f);
-        header.addView(title, HudKit.linear(HudKit.WRAP, HudKit.WRAP, 0f));
-        count = HudKit.text(context, "", Palette.DISABLED, 11f, Typeface.ITALIC);
-        header.addView(count, HudKit.margins(HudKit.linear(0, HudKit.WRAP, 1f), context, 10, 0, 0, 0));
+        count = new TitleBar(context, "Pack", 15f);
+        header.addView(count, HudKit.margins(HudKit.linear(0, HudKit.WRAP, 1f), context, 0, 0, 8, 0));
         TextView close = HudKit.plate(context, "Close", new Runnable() {
             @Override
             public void run() {
                 InventoryPanel.this.host.close();
             }
         });
-        close.setPadding(HudKit.dp(context, 14), HudKit.dp(context, 5), HudKit.dp(context, 14),
-                HudKit.dp(context, 5));
-        close.setTextSize(11f);
-        header.addView(close, HudKit.linear(HudKit.WRAP, HudKit.WRAP, 0f));
+        close.setPadding(HudKit.dp(context, 18), 0, HudKit.dp(context, 18), 0);
+        close.setTextSize(13f);
+        header.addView(close, HudKit.linear(HudKit.WRAP, HudKit.dp(context, 40), 0f));
         addView(header, HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f));
 
         // --- worn strip ---
@@ -108,11 +104,13 @@ final class InventoryPanel extends LinearLayout {
         strip.setOrientation(HORIZONTAL);
         stripScroll.addView(strip, new HorizontalScrollView.LayoutParams(HudKit.WRAP, HudKit.MATCH));
         addView(stripScroll, HudKit.margins(
-                HudKit.linear(HudKit.MATCH, HudKit.dp(context, 70), 0f), context, -2, 8, -2, 0));
+                HudKit.linear(HudKit.MATCH, HudKit.dp(context, 70), 0f), context, -2, 6, -2, 0));
 
         // --- the pack ---
         ScrollView scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(HudKit.dp(context, 26));
         grid = new GridLayout(context);
         grid.setColumnCount(COLUMNS);
         scroll.addView(grid, new ScrollView.LayoutParams(HudKit.MATCH, HudKit.WRAP));
@@ -149,7 +147,7 @@ final class InventoryPanel extends LinearLayout {
             }
         });
         int padX = HudKit.dp(context, 10);
-        int padY = HudKit.dp(context, 8);
+        int padY = HudKit.dp(context, 11);
         primary.setPadding(padX, padY, padX, padY);
         secondary.setPadding(padX, padY, padX, padY);
         buttons.addView(primary, HudKit.margins(HudKit.linear(0, HudKit.WRAP, 1f), context, 0, 0, 3, 0));
@@ -176,7 +174,7 @@ final class InventoryPanel extends LinearLayout {
     /** Draw an engine report. Cheap to call on every push: the grid is rebuilt only when it changed. */
     void setModel(InventoryModel next, float carried, float capacity, int goldAmount) {
         model = next == null ? InventoryModel.EMPTY : next;
-        count.setText(model.total == 0 ? "nothing carried"
+        count.setNote(model.total == 0 ? "nothing carried"
                 : model.total + (model.total == 1 ? " thing" : " things"));
         weight.setText(capacity > 0
                 ? "WEIGHT  " + Math.round(carried) + " / " + Math.round(capacity)
@@ -188,6 +186,10 @@ final class InventoryPanel extends LinearLayout {
         if (!key.equals(shownKey)) {
             shownKey = key;
             rebuild();
+        }
+        if (selectedItem.isEmpty() && selectedSlot.isEmpty() && !model.items.isEmpty()) {
+            // Never open on an empty detail box: start with the first (worn) thing picked.
+            selectedItem = model.items.get(0).id;
         }
         refreshSelection();
         bindDetail();
@@ -283,7 +285,7 @@ final class InventoryPanel extends LinearLayout {
                     GridLayout.spec(GridLayout.UNDEFINED, 1f),
                     GridLayout.spec(GridLayout.UNDEFINED, 1f));
             params.width = 0;
-            params.height = HudKit.dp(context, 84);
+            params.height = HudKit.dp(context, 78);
             int gap = HudKit.dp(context, 2.5f);
             params.setMargins(gap, gap, gap, gap);
             grid.addView(tile, params);
@@ -305,7 +307,7 @@ final class InventoryPanel extends LinearLayout {
 
     private void showButton(TextView button, String label) {
         button.setText(label);
-        button.setVisibility(label.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+        button.setVisibility(label.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void bindDetail() {

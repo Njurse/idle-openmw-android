@@ -81,7 +81,7 @@ final class GearTile extends View {
             glyph.setColor(Palette.withAlpha(Palette.TAN, 120));
             title.setColor(Palette.DISABLED);
         } else {
-            frame.tint(Palette.argb(52, 41, 24), Palette.argb(30, 23, 14), Palette.GOLD);
+            frame.tint(Palette.argb(52, 41, 24), Palette.argb(30, 23, 14), Palette.GILT);
             glyph.setColor(Palette.TAN);
             title.setColor(Palette.TAN);
         }
@@ -91,6 +91,7 @@ final class GearTile extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        HudKit.sink(this, event);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             pressed = true;

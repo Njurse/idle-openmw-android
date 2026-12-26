@@ -69,14 +69,23 @@ public final class Palette {
     public static final int INK = argb(72, 51, 22);
     /** The dialogue window's topic link blue, and the dimmer one for a topic already heard. */
     public static final int TOPIC = argb(112, 126, 207);
-    public static final int TOPIC_SEEN = argb(92, 100, 156);
+    public static final int TOPIC_SEEN = argb(124, 126, 160);
 
     /** Deepest panel tone, for gradients and the inside of inset wells. */
     public static final int EBONY_DEEP = argb(14, 11, 7);
     /** Dimmed trim for inner hairlines, so the outer gold carries the frame. */
     public static final int GOLD_DIM = argb(128, 96, 42);
+    /** Worn gilt: the trim of a control at rest, so bright gold is left for what is happening now. */
+    public static final int GILT = argb(150, 113, 50);
     /** The caution tone between full health and critical (wounded portrait, warnings). */
     public static final int AMBER = argb(222, 150, 44);
+
+    /** Mix two opaque colours; t = 0 is a, t = 1 is b. */
+    public static int blend(int a, int b, float t) {
+        return argb(Math.round(((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t),
+                Math.round(((a >> 8) & 0xFF) * (1 - t) + ((b >> 8) & 0xFF) * t),
+                Math.round((a & 0xFF) * (1 - t) + (b & 0xFF) * t));
+    }
 
     /** Alpha-blended ARGB. */
     public static int argb(int r, int g, int b) {
@@ -126,12 +135,33 @@ public final class Palette {
         private final Paint grain = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int lastWidth = -1;
         private int lastHeight = -1;
+        private Vignette burn;
 
         public Papyrus() {
             grain.setShader(speckleShader());
         }
 
-        private static BitmapShader speckleShader() {
+        /**
+         * The page behind the HUD: the same papyrus, burnt sienna and scorched at its rim, so the
+         * gutters stay warm but never outshine the panels they separate.
+         */
+        static Papyrus scorched(float density) {
+            Papyrus page = new Papyrus();
+            page.burn = new Vignette(withAlpha(argb(58, 28, 8), 190), density * 20f);
+            return page;
+        }
+
+        private static BitmapShader speckle;
+
+        /** One shared tile: every scroll and page uses the same grain. */
+        static BitmapShader speckleShader() {
+            if (speckle == null) {
+                speckle = makeSpeckle();
+            }
+            return speckle;
+        }
+
+        private static BitmapShader makeSpeckle() {
             Bitmap tile = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(tile);
             Paint p = new Paint();
@@ -166,10 +196,14 @@ public final class Palette {
                 lastWidth = bounds.width();
                 lastHeight = bounds.height();
                 base.setShader(new LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
-                        PAPYRUS_LIGHT, PAPYRUS_DARK, Shader.TileMode.CLAMP));
+                        burn == null ? PAPYRUS_LIGHT : argb(190, 142, 78),
+                        burn == null ? PAPYRUS_DARK : argb(142, 94, 44), Shader.TileMode.CLAMP));
             }
             canvas.drawRect(bounds, base);
             canvas.drawRect(bounds, grain);
+            if (burn != null) {
+                burn.draw(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom);
+            }
         }
 
         @Override

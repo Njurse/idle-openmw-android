@@ -30,13 +30,15 @@ final class StatStrip extends LinearLayout {
         LinearLayout purse = new LinearLayout(context);
         purse.setOrientation(VERTICAL);
         purse.setGravity(Gravity.END);
-        gold = HudKit.text(context, "--", Palette.GOLD_BRIGHT, 14f, Typeface.BOLD);
+        gold = HudKit.text(context, "--", Palette.GOLD_BRIGHT, 13f, Typeface.BOLD);
+        gold.setSingleLine(true);
         level = HudKit.label(context, "level --", Palette.DISABLED);
-        purse.addView(gold);
+        // WRAP, not the default MATCH: gold and level must share the same right edge
+        purse.addView(gold, HudKit.linear(HudKit.WRAP, HudKit.WRAP, 0f));
         purse.addView(level, HudKit.margins(HudKit.linear(HudKit.WRAP, HudKit.WRAP, 0f), context,
                 0, 3, 0, 0));
-        addView(purse, HudKit.margins(HudKit.linear(HudKit.dp(context, 92), HudKit.WRAP, 0f),
-                context, 8, 0, 0, 0));
+        addView(purse, HudKit.margins(HudKit.linear(HudKit.WRAP, HudKit.WRAP, 0f),
+                context, 2, 0, 0, 0));
     }
 
     private PoolMeter pool(Context context, String name, int colour) {

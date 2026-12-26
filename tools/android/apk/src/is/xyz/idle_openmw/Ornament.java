@@ -12,8 +12,9 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 /**
- * The HUD's frames: ebony fill, a gold outer line, a dim inner hairline and diamond studs at the
- * corners -- the worn gilt trim of Morrowind's own windows, drawn rather than shipped as a bitmap.
+ * The HUD's frames, after Morrowind's own windows: near-black panels in a bevelled metal bar. Drawn
+ * rather than shipped as a bitmap. Ornament is rationed: only PLATEs carry corner bosses, and a TILE
+ * shows its studs only while it is lit (active, selected, pressed), so gold means something.
  *
  * Four weights so the screen has a hierarchy (SCROLL is the parchment variant for text): PLATE for the big panels (viewport, order panel),
  * TILE for buttons, WELL for inset readouts (the activity ticker, the debug drawer).
@@ -38,7 +39,13 @@ final class Ornament {
         private final Paint shade = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint flourish = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path diamond = new Path();
+        private final float density;
         private final int weight;
+        /** SCROLL only: the papyrus grain and the scorched rim. */
+        private Paint grain;
+        private Vignette burn;
+        private boolean hollow;
+        private boolean lit;
         private final float outer;
         private final float inset;
         private final float studSize;
@@ -50,6 +57,7 @@ final class Ornament {
         Frame(Context context, int weight) {
             this.weight = weight;
             float d = HudKit.density(context);
+            density = d;
             line.setStyle(Paint.Style.STROKE);
             shade.setStyle(Paint.Style.STROKE);
             flourish.setStyle(Paint.Style.STROKE);
@@ -58,15 +66,17 @@ final class Ornament {
             inner.setStrokeWidth(Math.max(1f, d * 0.75f));
             stud.setColor(Palette.GOLD_BRIGHT);
             if (weight == PLATE) {
-                outer = d * 2.5f;
-                inset = d * 5f;
+                outer = d * 4f;
+                inset = d * 7f;
                 studSize = d * 4.5f;
+                inner.setColor(Palette.withAlpha(Palette.GOLD_DIM, 120));
             } else if (weight == TILE) {
                 outer = d * 1.25f;
                 inset = d * 3.5f;
                 studSize = d * 2.5f;
                 fillTop = Palette.argb(52, 41, 24);
                 fillBottom = Palette.argb(30, 23, 14);
+                outerColour = Palette.GILT;
             } else if (weight == SCROLL) {
                 outer = d * 1.75f;
                 inset = d * 4f;
@@ -76,6 +86,9 @@ final class Ornament {
                 outerColour = Palette.GOLD_DIM;
                 inner.setColor(Palette.withAlpha(Palette.INK, 150));
                 stud.setColor(Palette.GOLD_DIM);
+                grain = new Paint();
+                grain.setShader(Palette.Papyrus.speckleShader());
+                burn = new Vignette(Palette.withAlpha(Palette.argb(96, 52, 14), 120), d * 14f);
             } else {
                 outer = d * 1.25f;
                 inset = 0f;
@@ -93,8 +106,15 @@ final class Ornament {
             fillTop = top;
             fillBottom = bottom;
             line.setColor(outerStroke);
+            lit = outerStroke == Palette.GOLD_BRIGHT;
             lastHeight = -1;
             invalidateSelf();
+        }
+
+        /** The frame alone, nothing inside it: for laying over the game view. */
+        Frame hollow() {
+            hollow = true;
+            return this;
         }
 
         @Override
@@ -105,7 +125,17 @@ final class Ornament {
                 fill.setShader(new LinearGradient(0, b.top, 0, b.bottom, fillTop, fillBottom,
                         Shader.TileMode.CLAMP));
             }
-            canvas.drawRect(b, fill);
+            if (!hollow) {
+                canvas.drawRect(b, fill);
+            }
+            if (weight == PLATE) {
+                drawPlate(canvas, b);
+                return;
+            }
+            if (grain != null) {
+                canvas.drawRect(b, grain);
+                burn.draw(canvas, b.left, b.top, b.right, b.bottom);
+            }
             float half = outer / 2f;
             canvas.drawRect(b.left + half, b.top + half, b.right - half, b.bottom - half, line);
             if (weight == WELL) {
@@ -113,10 +143,10 @@ final class Ornament {
             }
             float i = inset;
             drawShade(canvas, b);
-            canvas.drawRect(b.left + i, b.top + i, b.right - i, b.bottom - i, inner);
-            if (weight == PLATE) {
-                drawFlourish(canvas, b);
+            if (weight == TILE && !lit) {
+                return;
             }
+            canvas.drawRect(b.left + i, b.top + i, b.right - i, b.bottom - i, inner);
             drawStud(canvas, b.left + i, b.top + i);
             drawStud(canvas, b.right - i, b.top + i);
             drawStud(canvas, b.left + i, b.bottom - i);
@@ -124,7 +154,7 @@ final class Ornament {
         }
 
         /**
-         * A soft inner shadow just inside the outer line (plates and scrolls), and a raised bevel on
+         * A soft inner shadow just inside the outer line of a scroll, and a raised bevel on
          * tiles: light on the top and left edges, dark on the bottom and right.
          */
         private void drawShade(Canvas canvas, Rect b) {
@@ -142,32 +172,59 @@ final class Ornament {
             }
             float width = d * 3f;
             shade.setStrokeWidth(width);
-            shade.setColor(weight == SCROLL ? Palette.withAlpha(Palette.INK, 55)
-                    : Palette.withAlpha(Palette.EBONY_DEEP, 120));
+            shade.setColor(Palette.withAlpha(Palette.INK, 55));
             float o = outer + width / 2f;
             canvas.drawRect(b.left + o, b.top + o, b.right - o, b.bottom - o, shade);
         }
 
-        /** Short gilt ticks running out from each corner stud along the frame: the corner flourish. */
-        private void drawFlourish(Canvas canvas, Rect b) {
-            float i = inset;
-            float len = studSize * 3.2f;
-            flourish.setStrokeWidth(Math.max(1f, studSize / 4.5f));
-            flourish.setColor(Palette.withAlpha(Palette.GOLD_BRIGHT, 190));
-            float l = b.left + i, t = b.top + i, r = b.right - i, bt = b.bottom - i;
-            float g = studSize * 1.4f;
-            canvas.drawLine(l + g, t, l + g + len, t, flourish);
-            canvas.drawLine(l, t + g, l, t + g + len, flourish);
-            canvas.drawLine(r - g, t, r - g - len, t, flourish);
-            canvas.drawLine(r, t + g, r, t + g + len, flourish);
-            canvas.drawLine(l + g, bt, l + g + len, bt, flourish);
-            canvas.drawLine(l, bt - g, l, bt - g - len, flourish);
-            canvas.drawLine(r - g, bt, r - g - len, bt, flourish);
-            canvas.drawLine(r, bt - g, r, bt - g - len, flourish);
+        /**
+         * The thick window border: a rounded metal bar (dark, worn gilt, a bright ridge, worn gilt,
+         * dark), an inner hairline, and a square boss with a cut diamond over each corner joint.
+         */
+        private void drawPlate(Canvas canvas, Rect b) {
+            band(canvas, b, 0f, outer, Palette.argb(70, 48, 18));
+            band(canvas, b, density * 0.75f, density * 2.5f, Palette.GILT);
+            band(canvas, b, density * 1.25f, density * 1.1f, Palette.GOLD_BRIGHT);
+            band(canvas, b, outer, density * 1f, Palette.EBONY_DEEP);
+            if (!hollow) {
+                canvas.drawRect(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset,
+                        inner);
+            }
+            float s = density * 10f;
+            boss(canvas, b.left, b.top, s);
+            boss(canvas, b.right - s, b.top, s);
+            boss(canvas, b.left, b.bottom - s, s);
+            boss(canvas, b.right - s, b.bottom - s, s);
+        }
+
+        /** One rectangular stroke of the given width whose outer edge sits `from` px in from b. */
+        private void band(Canvas canvas, Rect b, float from, float width, int colour) {
+            flourish.setStrokeWidth(width);
+            flourish.setColor(colour);
+            float o = from + width / 2f;
+            canvas.drawRect(b.left + o, b.top + o, b.right - o, b.bottom - o, flourish);
+        }
+
+        private void boss(Canvas canvas, float x, float y, float s) {
+            shade.setStyle(Paint.Style.FILL);
+            shade.setColor(Palette.EBONY_DEEP);
+            canvas.drawRect(x, y, x + s, y + s, shade);
+            shade.setColor(Palette.GILT);
+            float o = density * 0.75f;
+            canvas.drawRect(x + o, y + o, x + s - o, y + s - o, shade);
+            shade.setColor(Palette.argb(58, 39, 15));
+            o = density * 2f;
+            canvas.drawRect(x + o, y + o, x + s - o, y + s - o, shade);
+            shade.setStyle(Paint.Style.STROKE);
+            drawStud(canvas, x + s / 2f, y + s / 2f, density * 2.9f);
         }
 
         private void drawStud(Canvas canvas, float x, float y) {
-            diamond.reset();
+            drawStud(canvas, x, y, studSize);
+        }
+
+        private void drawStud(Canvas canvas, float x, float y, float studSize) {
+            diamond.rewind();
             diamond.moveTo(x, y - studSize);
             diamond.lineTo(x + studSize, y);
             diamond.lineTo(x, y + studSize);
@@ -186,7 +243,7 @@ final class Ornament {
 
         @Override
         public int getOpacity() {
-            return PixelFormat.OPAQUE;
+            return hollow ? PixelFormat.TRANSLUCENT : PixelFormat.OPAQUE;
         }
     }
 }

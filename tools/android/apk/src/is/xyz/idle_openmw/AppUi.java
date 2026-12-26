@@ -121,7 +121,7 @@ public final class AppUi {
             LinearLayout frameRoot = new LinearLayout(activity);
             frameRoot.setOrientation(LinearLayout.VERTICAL);
             // The papyrus is the app's ground: it shows at the edges, behind the system bars.
-            frameRoot.setBackgroundDrawable(new Palette.Papyrus());
+            frameRoot.setBackgroundDrawable(Palette.Papyrus.scorched(HudKit.density(activity)));
             frameRoot.setWeightSum(100f);
             root = frameRoot;
 

@@ -8,7 +8,8 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 /**
- * The game window: SDL's surface (or a stand-in card), gilt frame, a place banner along the bottom
+ * The game window: SDL's surface (or a stand-in card), a soft edge vignette, the gilt frame and crest
+ * laid over it ({@link ViewportTrim}, as the foreground), a place banner centred along the bottom
  * and a small mode chip in the corner. Overlays are quiet on purpose -- the world is the star.
  */
 final class ViewportFrame extends FrameLayout {
@@ -22,7 +23,8 @@ final class ViewportFrame extends FrameLayout {
     ViewportFrame(Context context) {
         super(context);
         int edge = HudKit.dp(context, 4);
-        setBackgroundDrawable(new Ornament.Frame(context, Ornament.PLATE));
+        setBackgroundColor(Palette.EBONY_DEEP);
+        setForeground(new ViewportTrim(context));
         setPadding(edge, edge, edge, edge);
 
         slot = new FrameLayout(context);
@@ -33,8 +35,22 @@ final class ViewportFrame extends FrameLayout {
         placeholder.setGravity(Gravity.CENTER);
         addView(placeholder, new LayoutParams(HudKit.MATCH, HudKit.MATCH));
 
-        banner = HudKit.text(context, "", Palette.PARCHMENT, 12f, Typeface.ITALIC);
-        banner.setBackgroundColor(Palette.withAlpha(Palette.EBONY_DEEP, 190));
+        final Vignette falloff = new Vignette(Palette.withAlpha(Palette.EBONY_DEEP, 200),
+                HudKit.density(context) * 22f);
+        addView(new View(context) {
+            @Override
+            protected void onDraw(android.graphics.Canvas canvas) {
+                falloff.draw(canvas, 0f, 0f, getWidth(), getHeight());
+            }
+        }, new LayoutParams(HudKit.MATCH, HudKit.MATCH));
+
+        banner = HudKit.text(context, "", Palette.PARCHMENT, 13f, Typeface.ITALIC);
+        banner.setGravity(Gravity.CENTER);
+        int night = Palette.withAlpha(Palette.EBONY_DEEP, 215);
+        int clear = Palette.withAlpha(Palette.EBONY_DEEP, 0);
+        banner.setBackgroundDrawable(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[] { clear, night, clear }));
         banner.setPadding(HudKit.dp(context, 12), HudKit.dp(context, 6), HudKit.dp(context, 12),
                 HudKit.dp(context, 6));
         banner.setSingleLine(true);

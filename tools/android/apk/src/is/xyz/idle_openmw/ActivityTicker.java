@@ -1,6 +1,11 @@
 package is.xyz.idle_openmw;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -8,7 +13,7 @@ import android.widget.TextView;
 /**
  * The last few things that happened, newest brightest -- the "check back and see what they did" line
  * of an idle game. Repeats are dropped, so a heartbeat re-sending the same message does not scroll
- * real events away.
+ * real events away. A new line arrives with a brief gold flash behind it.
  */
 final class ActivityTicker extends LinearLayout {
 
@@ -18,6 +23,10 @@ final class ActivityTicker extends LinearLayout {
     private final String[] levels = new String[LINES];
     /** The last feed shown, so a heartbeat re-sending the same feed does not redraw it. */
     private String feedKey = "";
+    private final Paint flashPaint = new Paint();
+    private ValueAnimator flashFade;
+    private float flash;
+    private String newestShown;
 
     ActivityTicker(Context context) {
         super(context);
@@ -26,7 +35,7 @@ final class ActivityTicker extends LinearLayout {
         setPadding(HudKit.dp(context, 10), HudKit.dp(context, 6), HudKit.dp(context, 10),
                 HudKit.dp(context, 6));
         for (int i = 0; i < LINES; i++) {
-            rows[i] = HudKit.text(context, "", Palette.TAN, 11f, Typeface.NORMAL);
+            rows[i] = HudKit.text(context, "", Palette.TAN, 12f, Typeface.NORMAL);
             rows[i].setSingleLine(true);
             rows[i].setEllipsize(android.text.TextUtils.TruncateAt.END);
             addView(rows[i], HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f), context,
@@ -85,24 +94,72 @@ final class ActivityTicker extends LinearLayout {
     /** Warnings and danger keep their colour at every age; everything else fades with age. */
     private static int colourFor(String level, boolean newest, int row) {
         if ("bad".equals(level)) {
-            return newest ? Palette.HEALTH : Palette.withAlpha(Palette.HEALTH, 170);
+            return newest ? Palette.HEALTH : Palette.withAlpha(Palette.HEALTH, 215);
         }
         if ("warn".equals(level)) {
-            return newest ? Palette.AMBER : Palette.withAlpha(Palette.AMBER, 170);
+            return newest ? Palette.AMBER : Palette.withAlpha(Palette.AMBER, 200);
         }
-        return newest ? Palette.PARCHMENT : Palette.withAlpha(Palette.TAN, row == 0 ? 90 : 150);
+        return newest ? Palette.PARCHMENT : Palette.withAlpha(Palette.TAN, row == 0 ? 165 : 215);
     }
 
     private void render() {
         for (int i = 0; i < LINES; i++) {
             boolean newest = i == LINES - 1;
             String e = entries[i];
-            // Only lines that exist take space (no empty gap above the first), but the newest row
-            // is always there, so the well never collapses below one line.
+            // An empty row still holds its place: if the well grew with the feed, the game view
+            // above it would be resized each time (and the engine's surface with it).
             boolean show = e != null || newest;
-            rows[i].setVisibility(show ? VISIBLE : GONE);
+            rows[i].setVisibility(show ? VISIBLE : INVISIBLE);
             rows[i].setText(e == null ? "Nothing yet. Give an order." : "\u25C6  " + e);
             rows[i].setTextColor(colourFor(levels[i], newest, i));
         }
+        String newest = entries[LINES - 1];
+        if (newest != null && !newest.equals(newestShown)) {
+            newestShown = newest;
+            startFlash();
+        }
+    }
+
+    private void startFlash() {
+        if (flashFade == null) {
+            flashFade = ValueAnimator.ofFloat(1f, 0f);
+            flashFade.setDuration(1100);
+            flashFade.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    flash = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+        }
+        flashFade.cancel();
+        flashFade.start();
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        flashPaint.setShader(new LinearGradient(0f, 0f, w, 0f, Palette.GOLD_BRIGHT,
+                Palette.withAlpha(Palette.GOLD_BRIGHT, 0), Shader.TileMode.CLAMP));
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (flashFade != null) {
+            flashFade.cancel();
+        }
+        super.onDetachedFromWindow();
+    }
+
+    /** The flash lies behind the newest row, so the words stay readable through it. */
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        if (flash > 0f) {
+            float edge = HudKit.density(getContext()) * 1.5f;
+            TextView row = rows[LINES - 1];
+            flashPaint.setAlpha(Math.round(130 * flash));
+            canvas.drawRect(edge, row.getTop() - edge, getWidth() - edge, row.getBottom() + edge,
+                    flashPaint);
+        }
+        super.dispatchDraw(canvas);
     }
 }

@@ -71,6 +71,10 @@ public class AppActivity extends Activity {
         if (launch != null && launch.getBooleanExtra("talk", false)) {
             preview.startTalk(launch.getBooleanExtra("wired", false));
         }
+        // `--ef health 0.18` shows the wounded and critical looks (portrait, throbbing bar).
+        if (launch != null) {
+            preview.health = launch.getFloatExtra("health", -1f);
+        }
         Bridge.deliver(preview.report(), false);
         // `--ez chargen true` opens character creation without an engine, for screenshots.
         if (launch != null && launch.getBooleanExtra("chargen", false)) {

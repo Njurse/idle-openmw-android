@@ -60,6 +60,8 @@ final class PreviewEngine {
         { "Fargoth", "Sneaky little Bosmer. He has a ring he is proud of. I would not trust him with my coin purse." },
         { "my trade", "Mostly I sell rope, lanterns and cheap spirits. I will also buy your spare blades, if they are not too notched." },
     };
+    /** Below 0 keeps the fixture's own health; set by an adb extra to photograph the low states. */
+    float health = -1f;
     private boolean talking;
     private boolean wired;
     private String said = "Welcome, outlander. Looking for rooms? Or just warming your hands?";
@@ -244,6 +246,9 @@ final class PreviewEngine {
             inventory.put("pinned", pins);
             root.put("inventory", inventory);
             root.put("conversation", conversation());
+            if (health >= 0f) {
+                root.getJSONObject("status").put("healthFraction", health);
+            }
             return root.toString();
         } catch (JSONException e) {
             return Bridge.FIXTURE;

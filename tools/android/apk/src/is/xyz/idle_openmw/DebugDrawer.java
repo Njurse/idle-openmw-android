@@ -20,6 +20,8 @@ final class DebugDrawer extends LinearLayout {
 
     private static final int LOG_LINES = 8;
 
+    /** Drawn only while open: closed, this is a footnote on the page, not another panel. */
+    private final Ornament.Frame well;
     private final TextView header;
     private final TextView body;
     private final ArrayDeque<String> lines = new ArrayDeque<>();
@@ -31,13 +33,14 @@ final class DebugDrawer extends LinearLayout {
     DebugDrawer(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        setBackgroundDrawable(new Ornament.Frame(context, Ornament.WELL));
+        well = new Ornament.Frame(context, Ornament.WELL);
 
-        header = HudKit.text(context, "", Palette.DISABLED, 10f, Typeface.BOLD);
+        header = HudKit.text(context, "", Palette.PARCHMENT, 10f, Typeface.BOLD);
         header.setLetterSpacing(0.08f);
         header.setSingleLine(true);
-        header.setPadding(HudKit.dp(context, 10), HudKit.dp(context, 6), HudKit.dp(context, 10),
-                HudKit.dp(context, 6));
+        header.setGravity(android.view.Gravity.CENTER);
+        header.setPadding(HudKit.dp(context, 10), HudKit.dp(context, 5), HudKit.dp(context, 10),
+                HudKit.dp(context, 5));
         header.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -81,6 +84,7 @@ final class DebugDrawer extends LinearLayout {
     }
 
     private void refresh() {
+        setBackgroundDrawable(open ? well : null);
         header.setText((open ? "\u25BE " : "\u25B8 ") + "DEBUG   " + summary);
         body.setVisibility(open ? View.VISIBLE : View.GONE);
         if (!open) {

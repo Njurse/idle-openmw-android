@@ -8,11 +8,11 @@ Code: `tools/android/apk/src/is/xyz/idle_openmw/`.
 
 | View | Role |
 |---|---|
-| `ViewportFrame` | The engine surface, inside a PLATE frame. Never covers the panels below it. |
+| `ViewportFrame` | The engine surface, with the PLATE frame, vignette and crest (`ViewportTrim`) drawn over it. |
 | `StatStrip` | Three `PoolMeter`s (Health, Magicka, Fatigue), then gold and level. |
 | `IntentCard` | "Doing now": the director goal and its reason, in plain words. |
 | `OrderDock` | 3x4 grid of `OrderTile`s. Each tile is a verb with a `Glyphs` line icon. |
-| `PortraitCard` | Face window, name, level, condition word. |
+| `PortraitCard` | Full-length figure (`Wanderer`, until the engine sends a face), name, condition word. |
 | `ActivityTicker` | WELL strip with the last log line. |
 | `DebugDrawer` | Collapsed by default; raw state for testing. |
 
@@ -22,15 +22,20 @@ The root is built in `AppUi`. Papyrus is the ground behind everything.
 
 - `Ornament.Frame` has three weights: **PLATE** (big panels: viewport, order panel), **TILE**
   (buttons, cards) and **WELL** (inset readouts: ticker, drawer, footers).
-- Each frame is an ebony fill, a gold outer line, a dim inner hairline, and diamond corner studs
-  (PLATE largest, TILE small, WELL none).
+- PLATE is a bevelled gilt bar with a boss on each corner. TILE is one thin `GILT` line and a bevel;
+  its studs and bright gold appear only while it is active, selected or pressed. WELL has no ornament.
+- **Gold is rationed**: `GOLD_BRIGHT` means "now". A resting control never uses it for trim.
+- Every big panel opens with a `TitleBar` (centred small capitals between engraved rails).
+- Why these rules: [hud-critique.md](hud-critique.md).
 - `Palette`: `EBONY` / `EBONY_DEEP` fills, `GOLD` / `GOLD_BRIGHT` trim, `GOLD_DIM` hairlines,
   `AMBER` for caution, `TAN` / `PARCHMENT` / `DISABLED` text, `INK` for text on papyrus, and the
   Morrowind pool colours `HEALTH` / `MAGIC` / `FATIGUE`. The Morrowind values mirror
   `scripts/idle/theme.lua` and [theme.md](theme.md); change them together.
 - Type: serif. Labels are small spaced capitals. Values are plain serif in `PARCHMENT`.
 - Tile states: **rest**, **pressed** (brighter, on touch-down) and **active** (gold-lit, the order
-  being carried out now).
+  being carried out now, crossed by a slow sheen).
+- Motion: every button calls `HudKit.sink` (press); looping animators run only while their view is
+  visible, and invalidate only that view. Allocate nothing in `onDraw`; `Glyphs` caches its paths.
 - No resources: everything is drawn in code (the APK build compiles no resource table).
 
 ## Rules
@@ -113,7 +118,7 @@ Appears by itself when the payload says `conversation.active` (scripts/idle/conv
 announces it with `{"command":"converse"}` so the mod holds the Dialogue window open (the 8 s auto-close in
 `dialogueGuard` is suspended until Goodbye or 60 s with no taps). Back is Goodbye.
 
-- **header**: `IN CONVERSATION`, the NPC's name in bright gold, a gilt `Divider`.
+- **header**: the NPC's name in the `TitleBar`, as in the game.
 - **scroll** (`Ornament.SCROLL`): papyrus fill, dark ink, the NPC's current line (read from the engine's own
   dialogue records via the `DialogueResponse` infoId). A tapped-but-unanswered topic shows as "You ask about ...".
 - **services**: gold tiles (Barter, Repair, Travel...) from `servicesOffered`; a tap sends them as a topic.
@@ -124,12 +129,12 @@ announces it with `{"command":"converse"}` so the mod holds the Dialogue window 
 
 ## Morrowind look pass (all drawn in code, no resources)
 
-`Ornament.Frame` now has a soft inner shadow on plates and scrolls, gilt corner flourishes on plates, a raised
-bevel on tiles (light top/left, dark bottom/right) and a `SCROLL` weight (papyrus, ink trim). `Divider` is the
+`Ornament.Frame` has a raised bevel on tiles (light top/left, dark bottom/right) and a `SCROLL` weight
+(grained papyrus, ink trim, scorched rim from `Vignette`). `Divider` is the
 section rule (a fading hairline with a diamond). Order tiles keep their press and active tints.
 
 ## Previewing the conversation without an engine
 
 `am start -n is.xyz.idle_openmw/.AppActivity --ez talk true [--ez wired true]` opens a canned conversation
 with Arrille (`PreviewEngine`); the Talk tile does the same from the UI. `wired true` mimics patch 0007, so
-topics answer and move to the "heard" state.
+topics answer and move to the "heard" state. `--ef health 0.18` shows the critical look.
