@@ -102,6 +102,8 @@ public final class AppUi {
         private final IntentCard intent;
         private final OrderDock dock;
         private final ChargenStrip chargen;
+        private final ChargenScreen creator;
+        private boolean creatorForced;
         private final PortraitCard portrait;
         private final InventoryPanel inventory;
         private final ConversationPanel conversation;
@@ -196,6 +198,27 @@ public final class AppUi {
                     HudKit.linear(HudKit.MATCH, 0, (1f - VIEWPORT_SHARE) * 100f), activity,
                     8, 6, 8, 0));
 
+            // Character creation takes the orders panel's place while the character is being made
+            // (docs/chargen.md): the app's own Morrowind-styled screen, not the engine's dialogs.
+            creator = new ChargenScreen(activity, new ChargenScreen.Host() {
+                @Override
+                public void send(String json) {
+                    creatorForced = false;
+                    if (Shell.this.sink != null) {
+                        Shell.this.sink.send(json);
+                    }
+                }
+
+                @Override
+                public void say(String line) {
+                    Shell.this.ticker.push(line);
+                }
+            });
+            creator.setVisibility(View.GONE);
+            frameRoot.addView(creator, HudKit.margins(
+                    HudKit.linear(HudKit.MATCH, 0, (1f - VIEWPORT_SHARE) * 100f), activity,
+                    8, 6, 8, 0));
+
             intent = new IntentCard(activity);
             panel.addView(intent, HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f));
 
@@ -283,6 +306,24 @@ public final class AppUi {
                 talkRow.setTranslationY(HudKit.dp(activity, 28));
                 talkRow.animate().alpha(1f).translationY(0f).setDuration(220).start();
             }
+        }
+
+        /** Show or hide character creation. `forced` keeps it up without an engine (the preview). */
+        public void showCreator(boolean open, boolean forced) {
+            creatorForced = open && forced;
+            applyCreator(open);
+        }
+
+        private void applyCreator(boolean open) {
+            if (open == (creator.getVisibility() == View.VISIBLE)) {
+                return;
+            }
+            if (open) {
+                showInventory(false);
+            }
+            panel.setVisibility(open ? View.GONE : View.VISIBLE);
+            creator.setVisibility(open ? View.VISIBLE : View.GONE);
+            viewport.setDimmed(false);
         }
 
         /** The back button: closes the inventory when it is open. True when it handled the press. */
@@ -409,6 +450,10 @@ public final class AppUi {
          * gives way to the chargen buttons (and returns afterwards).
          */
         private void adaptStrip(Bridge.State state) {
+            applyCreator(state.inChargen() || creatorForced);
+            if (state.inChargen()) {
+                return; // the creation screen asks the questions, not the engine's dialogs
+            }
             if (!state.inChargen()) {
                 if (!stripFor.isEmpty()) {
                     stripFor = "";
