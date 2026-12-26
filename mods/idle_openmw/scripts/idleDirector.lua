@@ -894,6 +894,12 @@ local function pollDevCommand()
     end
     print('idle-openmw: economy -> ' .. op .. ' ' .. tostring(first or ''))
     state.executor:_requestEconomy(payload)
+  elseif command.verb == 'appcmd' then
+    -- appcmd <json>: feed one app command line ({"command":"topic","topic":"background"}) through the
+    -- same parser and ACTIONS table the Android bridge uses, with no app attached.
+    local ok, message = false, 'devAppCmd missing'
+    if state.devAppCmd then ok, message = state.devAppCmd(command.text) end
+    print('idle-openmw: appcmd -> ' .. (ok and 'ok' or 'refused') .. ': ' .. tostring(message))
   elseif command.verb == 'hurt' then
     -- hurt <fraction>: set our health to that fraction of its maximum (a test fixture for the
     -- survival logic; scripts/runtime/survivalDrive.lua)
@@ -2385,6 +2391,12 @@ local function act(action, payload)
 end
 
 state.devAct = function(name) return act(name, {}) end
+state.devAppCmd = function(text)
+  local entry, reason = require('scripts.idle.appPayload').command(text)
+  if not entry then return false, reason end
+  local ok, message = act(entry.action, entry.payload)
+  return ok, message or entry.action
+end
 
 -- ---------------------------------------------------------------------------
 -- handlers
