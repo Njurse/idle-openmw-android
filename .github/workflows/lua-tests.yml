@@ -1,0 +1,38 @@
+name: lua-tests
+
+# The headless suite for the Lua mod. Needs no game, display or Android SDK.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mods/**"
+      - "tests/**"
+      - "tools/run_tests.py"
+      - ".github/workflows/lua-tests.yml"
+  pull_request:
+    paths:
+      - "mods/**"
+      - "tests/**"
+      - "tools/run_tests.py"
+      - ".github/workflows/lua-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  specs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install lupa
+      - name: Specs on LuaJIT, Lua 5.1 and Lua 5.4
+        run: python tools/run_tests.py --all
+      - name: 1000-game-hour invariant simulation
+        run: python tools/run_tests.py --sim
+      - name: ASCII in Lua source
+        run: python tools/dev/check_ascii.py

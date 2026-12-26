@@ -7,6 +7,8 @@ none of the Lua API this mod needs.
 
 ## What is installed
 
+> **Note (2026-12-26):** the table below is the original 0.51 setup. The current dev engine is the forked **0.52** build at `F:/OpenMW-build/build/openmw.exe` (see `docs/status.md` and `docs/engine-build.md`); the 0.48 install is still to be left alone.
+
 | Thing | Where | Notes |
 | --- | --- | --- |
 | **OpenMW 0.51.0** (dev) | `F:/Games/OpenMW-0.51` | Side-by-side. `resources/version` = `0.51.0`, Lua API revision **129**. |

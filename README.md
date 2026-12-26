@@ -132,7 +132,9 @@ mods/idle_openmw/                 the mod you install
 └── scripts/
     ├── idleDirector.lua          PLAYER script: snapshot -> decide -> execute,
     │                             play modes, console actions (IdleOpenMW iface)
-    ├── portraitUI.lua            PLAYER script: the phone console (tabs + HUD)
+    ├── debugOverlay.lua          PLAYER script: small test-only overlay card (the real HUD is the Android app)
+    ├── androidBridge.lua         PLAYER script: pushes state to / polls commands from the app
+    ├── idleChargen.lua, idleWarden.lua   character creation, and the global-side economy/warden
     ├── idle/                     PURE brain. never requires openmw.*
     │   ├── director.lua          orchestrator: snapshot -> commands, play modes
     │   ├── goalScoring.lua       transparent goal scoring

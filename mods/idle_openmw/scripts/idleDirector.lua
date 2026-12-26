@@ -2034,7 +2034,7 @@ local function update(dt)
 end
 
 -- ---------------------------------------------------------------------------
--- the console API (driven by portraitUI.lua)
+-- (the old Lua console was removed; the app talks through androidBridge.lua)
 -- ---------------------------------------------------------------------------
 
 -- ---------------------------------------------------------------------------
