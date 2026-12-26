@@ -156,7 +156,9 @@ final class ChargenScreen extends LinearLayout {
             if (out.length() > 0) {
                 out.append(", ");
             }
-            out.append(pretty(s.trim()));
+            String piece = s.trim();
+            int plus = piece.indexOf(" +");
+            out.append(plus < 0 ? pretty(piece) : pretty(piece.substring(0, plus)) + piece.substring(plus));
         }
         return out.toString();
     }
@@ -263,6 +265,7 @@ final class ChargenScreen extends LinearLayout {
             JSONObject command = new JSONObject();
             command.put("command", "chargen");
             command.put("payload", payload);
+            android.util.Log.i("idle-chargen", "SEND " + command.toString());
             host.send(command.toString());
             host.say("Beginning as " + name.trim() + "...");
         } catch (JSONException e) {
@@ -462,6 +465,15 @@ final class ChargenScreen extends LinearLayout {
     }
 
     private void drawClass() {
+        if (classIndex < 0) {
+            // the editor needs the room: the premade list steps aside while a custom class is made
+            body.addView(chip("\u2039 Choose a premade class instead", false, () -> {
+                classIndex = 0;
+                render();
+            }), HudKit.margins(HudKit.linear(HudKit.MATCH, HudKit.WRAP, 0f), context, 2, 2, 2, 6));
+            drawCustomClass();
+            return;
+        }
         String[] labels = new String[ChargenCatalog.CLASSES.length + 1];
         for (int i = 0; i < ChargenCatalog.CLASSES.length; i++) {
             labels[i] = ChargenCatalog.CLASSES[i][1];
