@@ -894,6 +894,13 @@ local function pollDevCommand()
     end
     print('idle-openmw: economy -> ' .. op .. ' ' .. tostring(first or ''))
     state.executor:_requestEconomy(payload)
+  elseif command.verb == 'hurt' then
+    -- hurt <fraction>: set our health to that fraction of its maximum (a test fixture for the
+    -- survival logic; scripts/runtime/survivalDrive.lua)
+    local fraction = tonumber((command.text or ''):match('[%d%.]+'))
+    local ok, message = false, 'usage: hurt <0..1>'
+    if fraction and state.executor then ok, message = state.executor:setHealthFraction(fraction) end
+    print('idle-openmw: hurt -> ' .. (ok and 'ok' or 'refused') .. ': ' .. tostring(message))
   elseif command.verb == 'chargen' then
     -- chargen random [seed] | chargen Name|Race|m/f|Class|Birth Sign  (finish = also end chargen)
     local parsed, usage = chargenMod.parseText(command.text)

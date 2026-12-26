@@ -76,6 +76,16 @@ describe('survival wiring', function()
       assert.equals(true, found.force)
     end)
 
+    it('sets health to a fraction for the hurt fixture', function()
+      local env = mocks.install({ health = { current = 100, base = 100 } })
+      local ex = executorMod.new(env, cfg, {})
+      local ok = ex:setHealthFraction(0.2)
+      local current = env.types.Actor.stats.dynamic.health(env.self).current
+      mocks.uninstall()
+      assert.is_true(ok)
+      assert.equals(20, current)
+    end)
+
     it('reports, not crashes, when a spell cannot be applied', function()
       local env = mocks.install({})
       local ex = executorMod.new(env, cfg, {})

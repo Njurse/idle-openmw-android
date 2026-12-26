@@ -33,6 +33,9 @@ M.COOLDOWN = 3
 --- Below this the potion/spell is tried; below CERTAIN_DEATH we go further.
 M.HEAL_BELOW = 0.45
 M.CERTAIN_DEATH = 0.2
+--- Intervention/Recall is a last resort: never above this health, however fast it fell (measured
+--- live: a single 30% hit at 69% health read as 'certain death' by rate alone and teleported us).
+M.LAST_RESORT_BELOW = 0.3
 --- A fight that will kill us within this many seconds at the current rate is certain death.
 M.DEATH_HORIZON = 6
 
@@ -116,7 +119,7 @@ function M.decide(state)
       reason = ('health %.0f%%, casting %s'):format(hf * 100, tostring(heal.id)) }
   end
 
-  if M.certainDeath(state) and inDanger then
+  if M.certainDeath(state) and inDanger and hf <= M.LAST_RESORT_BELOW then
     local out = find(state.spells, M.PATTERNS.intervention) or find(state.inventory, M.PATTERNS.intervention)
     if out then
       return { action = M.ACTION.intervention, id = out.id,

@@ -98,6 +98,11 @@ fi
 # --user-data gets the same treatment as --start (embedded double quotes, one element): Start-Process
 # joins -ArgumentList into one command line, so an unquoted 'My Games' split there and the engine
 # used 'Documents\My' (screenshots and saves landed in the wrong folder).
+# OMW_SCRIPT_RUN=<file> runs that console script at startup (--script-run): the focus-free way to
+# do `player->addspell ...` and friends, instead of typing into the console.
+if [[ -n "${OMW_SCRIPT_RUN:-}" ]]; then
+  args="$args,'--script-run=\"$(winpath "$OMW_SCRIPT_RUN")\"'"
+fi
 args="$args,'--user-data=\"$(winpath "$CONFIG_DIR")\"')"
 powershell.exe -NoProfile -Command \
   "Start-Process -FilePath '$(winpath "$EXE")' -ArgumentList $args" \

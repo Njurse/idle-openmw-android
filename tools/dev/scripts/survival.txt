@@ -1,0 +1,2 @@
+player->addspell "almsivi intervention"
+player->addspell "divine intervention"

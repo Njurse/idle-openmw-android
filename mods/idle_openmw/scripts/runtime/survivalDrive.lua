@@ -69,6 +69,19 @@ function M.install(Executor)
     return true
   end
 
+  --- Test fixture: put health at `fraction` of its maximum (the `hurt` dev verb).
+  function Executor:setHealthFraction(fraction)
+    fraction = math.max(0.01, math.min(1, fraction))
+    local actor = self.env.self or self:_player()
+    local dynamic = self.env.types and self.env.types.Actor and self.env.types.Actor.stats
+      and self.env.types.Actor.stats.dynamic
+    local stat = safeCall(dynamic and dynamic.health, actor)
+    if not (util.isObject(stat) and type(stat.base) == 'number') then return false, 'no health stat' end
+    local ok, err = pcall(function() stat.current = math.floor(stat.base * fraction) end)
+    if not ok then return false, tostring(err) end
+    return true, ('health set to %d of %d'):format(math.floor(stat.base * fraction), stat.base)
+  end
+
   --- Execute a { type = 'survival', action, id, reason } command.
   function Executor:_survival(command)
     local action, id = command.action, command.id

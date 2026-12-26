@@ -33,6 +33,12 @@ describe('idle.survival', function()
     assert.equals('almsivi intervention', d.id)
   end)
 
+  it('never invokes intervention at high health, however fast it just fell', function()
+    local d = survival.decide({ healthFraction = 0.69, danger = 0.5, dropPerSecond = 0.4,
+      spells = pack({ id = 'almsivi intervention' }) })
+    assert.is_nil(d)
+  end)
+
   it('prefers a potion over intervention when one is on hand', function()
     local d = survival.decide({ healthFraction = 0.15, danger = 0.8, dropPerSecond = 0.1,
       inventory = pack(potion), spells = pack({ id = 'divine intervention' }) })
