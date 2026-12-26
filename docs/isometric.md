@@ -103,3 +103,57 @@ inset changes named in `docs/android.md` §"The good news".
 
 So today: the isometric *angle* is a Lua toggle, and the roof problem is a known,
 named piece of engine work, not a mystery.
+
+## Framing: size and placement follow the viewport
+
+`scripts/idle/isoFraming.lua` (pure, `tests/spec/isoFraming_spec.lua`) replaces the hand-tuned
+distance for the static iso preset. The Android shell draws the game into the **top third** of a
+portrait phone (about 1080x780, aspect ~1.4:1; `docs/android.md`, "Still open here"), not the 16:9
+desktop window the old 650-unit distance was judged in.
+
+- OpenMW's field of view is **vertical** (`viewportToWorldVector` scales y by `tan(fov/2)` and x by
+  `aspect * tan(fov/2)`, `mwlua/camerabindings.cpp`), so the viewport is `2 d tan(fov/2)` units tall at
+  distance `d`. A 128-unit character at pitch `p` projects to `128 cos p + 40 sin p`; set that equal
+  to `fraction * viewHeight` and solve for `d` (default `fraction = 0.14`, about 735 units at 45 deg / 60 deg
+  FOV, close to the old 650). Aspect only matters through a floor: if less than 700 world units would be
+  visible across, the camera backs off.
+- `anchor` (default 0.08) aims the camera that fraction of the view height *above* the character along the
+  camera's screen-up vector, so the character sits a little below centre (Diablo style).
+- Inputs come from the engine: `ui.screenSize()` for the aspect and `camera.getFieldOfView()` for the FOV
+  (`idleDirector.lua: cameraViewport/cameraFov`). `openmw.camera` has no viewport-size call, and
+  `setFieldOfView` exists but is not used. Unknown values fall back to 16:9 / 60 degrees.
+- Config: `camera.framing = { enabled, fraction, anchor }`. An explicit `camera distance <u>` pins the
+  distance (`distanceExplicit`) and wins; `camera frame [fraction]` (dev verb) re-enables framing and sets the
+  fraction. Third-person mode is unaffected (it has no look-at offset).
+
+Not judged on a real screen: the numbers are arithmetic, and the character's apparent size depends on the race
+and on the real game viewport. Retune `fraction` / `anchor` once the engine draws into the phone view.
+
+## Interiors and roofs: what is possible
+
+Lua surface that exists (`mwlua/camerabindings.cpp`): `camera.setMode/getMode`, `setPitch/setYaw` (forced),
+`setStaticPosition`, `setPreferredThirdPersonDistance`, `setFocalPreferredOffset`, `setCollisionType`,
+`get/setFieldOfView`, `get/setViewDistance`, `viewportToWorldVector`, `worldToViewportVector`. There is **no
+`setNearClip`** and no way to hide nodes. `nearby.castRenderingRay` can tell us a building is between the camera
+and the character, but nothing in Lua can then remove it.
+
+**Implemented: cell-based fallback** (`camera.plan`, `input.interior` from the snapshot's
+`player.cell.isExterior == false`). Exterior: static iso as above. Interior: a **third-person** plan with its
+own pitch and distance (`camera.interior = { enabled, pitch = 28 deg, distance = 320 }`, heading follows the
+character). Third person does the sphere cast that static mode skips (`mwrender/camera.cpp:196-208`), so the
+camera stops at the first wall instead of sitting outside it. Switching back outdoors re-snaps the static
+camera (`state.camPos` is cleared). `camera.interior.enabled = false` opts out.
+
+**Not solved in Lua** (the exterior roof/wall case, and interiors seen from above):
+
+1. A ray-based nudge (ray camera -> character, steepen pitch when a building is hit) only trades one problem for
+   another: at 60+ degrees you see the roof instead of the wall. It was left out on purpose.
+2. **Engine patch proposal: cutaway.** In the fork's patch layer (`buildscripts/patches/openmw/`), touch:
+   - `apps/openmw/mwrender/renderingmanager.cpp` — a per-frame `cutaway(playerZ, radius)` pass that sets a node
+     mask / `osg::StateSet` clip on static objects whose bounds' min z is above the player's head and within
+     `radius` of the player (the roof is a separate NIF node in most buildings, the ceiling mesh in interiors);
+   - `apps/openmw/mwrender/objects.cpp` / `components/sceneutil/` — a `NodeMask` bit (e.g. `Mask_Cutaway`) for
+     those nodes so they can be culled without unloading them;
+   - `apps/openmw/mwlua/camerabindings.cpp` — one binding, `camera.setCutaway(heightAboveActor, radius)`,
+     (0 = off), so the Lua side stays the single decision-maker and this module only picks the numbers.
+   Fade by alpha over ~0.3 s rather than popping. Cost: moderate C++ and a rebuild of the Android engine.

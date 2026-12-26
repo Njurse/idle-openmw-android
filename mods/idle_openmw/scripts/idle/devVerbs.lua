@@ -12,11 +12,13 @@ local stance = require('scripts.idle.stance')
 local M = {}
 
 local function describeCamera(cam)
-  return ('camera isometric=%s mode=%s pitch=%s yaw=%s distance=%s'):format(
-    tostring(cam.isometric), tostring(cam.mode), tostring(cam.pitch), tostring(cam.yaw), tostring(cam.distance))
+  local fr = type(cam.framing) == 'table' and cam.framing or {}
+  return ('camera isometric=%s mode=%s pitch=%s yaw=%s distance=%s framing=%s fraction=%s'):format(
+    tostring(cam.isometric), tostring(cam.mode), tostring(cam.pitch), tostring(cam.yaw), tostring(cam.distance),
+    tostring(fr.enabled ~= false and cam.distanceExplicit ~= true), tostring(fr.fraction))
 end
 
---- camera on | off | iso | pitch <rad> | yaw <rad|free> | distance <units>
+--- camera on | off | iso | pitch <rad> | yaw <rad|free> | distance <units> | frame [fraction]
 function M.camera(cfg, text)
   cfg.camera = cfg.camera or {}
   local cam = cfg.camera
@@ -33,13 +35,23 @@ function M.camera(cfg, text)
   elseif op == 'yaw' then
     if rest == 'free' then cam.yaw = nil else cam.yaw = tonumber(rest) or cam.yaw end
   elseif op == 'distance' then
-    cam.distance = tonumber(rest) or cam.distance
+    local d = tonumber(rest)
+    if d then cam.distance = d; cam.distanceExplicit = true end  -- an explicit distance overrides framing
+  elseif op == 'frame' then
+    -- camera frame <fraction>: character height as a fraction of the viewport height (0.04..0.6);
+    -- `camera frame` alone re-enables viewport framing (drops an explicit distance)
+    cam.framing = cam.framing or {}
+    local f = tonumber(rest)
+    if rest ~= '' and not f then return nil, 'camera frame needs a fraction like 0.14' end
+    if f then cam.framing.fraction = math.max(0.04, math.min(0.6, f)) end
+    cam.framing.enabled = true
+    cam.distanceExplicit = false
   elseif op == 'static' or op == 'third' then
     cam.mode = op
   elseif op == 'smoothing' then
     cam.smoothing = tonumber(rest) or cam.smoothing
   else
-    return nil, 'camera needs on|off|iso|static|third|smoothing <0..1>|pitch <radians>|yaw <radians|free>|distance <units>'
+    return nil, 'camera needs on|off|iso|static|third|smoothing <0..1>|pitch <radians>|yaw <radians|free>|distance <units>|frame [fraction]'
   end
   return describeCamera(cam)
 end

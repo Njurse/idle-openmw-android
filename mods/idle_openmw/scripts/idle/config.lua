@@ -282,6 +282,12 @@ M.defaults = {
     distance = 640,     -- third-person distance in engine units
     smoothing = 0.15,   -- static iso camera: fraction of the gap closed per 1/60 s (0 = snap)
     yaw = nil,          -- radians for a fully-fixed heading; nil = follow the actor
+    -- Static iso camera: distance and look-at come from the viewport (scripts/idle/isoFraming.lua)
+    -- so the character is `fraction` of the view high, `anchor` below centre. An explicit
+    -- `camera distance <u>` (distanceExplicit) overrides it; `camera frame` restores it.
+    framing = { enabled = true, fraction = 0.14, anchor = 0.08 },
+    -- Inside a building the static view sees only roofs; fall back to third person there.
+    interior = { enabled = true, pitch = 0.4887, distance = 320 },
     inManual = false,   -- keep the lock even while the human is driving
   },
 }

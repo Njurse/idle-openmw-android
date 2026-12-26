@@ -29,13 +29,16 @@ end
 --- Camera position that looks at `target` from `distance` away.
 --- @param target {x,y,z}
 --- @param height? number added to target.z (the look-at point)
-function M.position(target, yaw, pitch, distance, height)
+--- @param offset? {x,y,z} added to the look-at point too (scripts/idle/isoFraming.lua: a
+---   screen-space shift so the character sits below the middle of a short, wide viewport)
+function M.position(target, yaw, pitch, distance, height, offset)
   local f = M.forward(yaw, pitch)
   local h = height == nil and M.DEFAULT_HEIGHT or height
+  local o = offset or { x = 0, y = 0, z = 0 }
   return {
-    x = target.x - f.x * distance,
-    y = target.y - f.y * distance,
-    z = target.z + h - f.z * distance,
+    x = target.x + o.x - f.x * distance,
+    y = target.y + o.y - f.y * distance,
+    z = target.z + h + o.z - f.z * distance,
   }
 end
 
@@ -54,7 +57,7 @@ end
 --- One tick: the camera position to apply. `prev` is last tick's result (nil = snap).
 --- A jump larger than `snapDistance` (teleport, cell change) snaps instead of gliding.
 function M.step(prev, target, params, dt)
-  local desired = M.position(target, params.yaw, params.pitch, params.distance, params.height)
+  local desired = M.position(target, params.yaw, params.pitch, params.distance, params.height, params.lookOffset)
   if prev then
     local dx, dy = desired.x - prev.x, desired.y - prev.y
     if (dx * dx + dy * dy) > (params.snapDistance or 3000) ^ 2 then return desired end

@@ -204,6 +204,33 @@ end
 --- (mwrender/camera.cpp:320), which is exactly the "lock" an idle game wants.
 --- The decision of *whether* to lock lives in scripts/idle/camera.lua; this is
 --- only the applying half, and it is a no-op outside the world.
+--- The size of the window the engine draws into, as { width, height } (nil when unknown).
+local function cameraViewport()
+  local ui = engine.ui()
+  if not (ui and type(ui.screenSize) == 'function') then return nil end
+  local ok, size = pcall(ui.screenSize)
+  if not ok or size == nil then return nil end
+  local okx, w = pcall(function() return size.x end)
+  local oky, h = pcall(function() return size.y end)
+  if okx and oky and type(w) == 'number' and type(h) == 'number' then return { width = w, height = h } end
+  return nil
+end
+
+--- Vertical field of view in radians (openmw.camera.getFieldOfView), nil when unavailable.
+local function cameraFov(cam)
+  if not (cam and type(cam.getFieldOfView) == 'function') then return nil end
+  local ok, fov = pcall(cam.getFieldOfView)
+  if ok and type(fov) == 'number' then return fov end
+  return nil
+end
+
+--- True only when the snapshot says the player's cell is NOT an exterior (unknown = false, so a
+--- missing reading keeps the static iso view rather than flapping).
+local function playerInInterior()
+  local cell = state.snapshot and state.snapshot.player and state.snapshot.player.cell
+  return cell ~= nil and cell.isExterior == false
+end
+
 local function applyCamera(phaseId)
   local cam = engine.camera()
   if not cam then return end
@@ -212,6 +239,9 @@ local function applyCamera(phaseId)
     cfg = state.cfg.camera or {},
     phase = phaseId,
     manual = state.director ~= nil and state.director:isManual(),
+    viewport = cameraViewport(cam),
+    fov = cameraFov(cam),
+    interior = playerInInterior(),
   })
   if not plan.apply then return end
 

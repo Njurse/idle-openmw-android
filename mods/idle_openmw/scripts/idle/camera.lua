@@ -35,6 +35,8 @@
 -- them from an overhead camera is rendering-layer work in the engine, not a
 -- data or Lua change. See docs/isometric.md.
 
+local isoFraming = require('scripts.idle.isoFraming')
+
 local M = {}
 
 M.RAD = math.pi / 180
@@ -54,6 +56,12 @@ M.DEFAULT_DISTANCE = 640
 --: scripts/idle/isoFollow.lua), so the preset places the camera itself.
 M.ISO_PRESET = { isometric = true, mode = 'static', pitch = 45 * M.RAD, yaw = 45 * M.RAD, distance = 650 }
 
+--: Inside a building the static iso camera looks through the roof and walls (docs/isometric.md,
+--: "Interiors"). THIRD-PERSON mode does its own sphere cast from the character and stops at the
+--: first obstacle (mwrender/camera.cpp:196-208), so a low, close, heading-following camera
+--: always sits INSIDE the room. That is the cell-based fallback: pure Lua, no engine patch.
+M.INTERIOR_PLAN = { mode = 'third', pitch = 28 * M.RAD, distance = 320 }
+
 M.MIN_DISTANCE = 64
 M.MAX_DISTANCE = 8192
 
@@ -65,6 +73,10 @@ end
 --- Copy the isometric preset into a camera config section (mutates and returns it).
 function M.applyPreset(cam)
   for key, value in pairs(M.ISO_PRESET) do cam[key] = value end
+  -- the preset is framed by the viewport (scripts/idle/isoFraming.lua), not by the fixed distance
+  cam.framing = cam.framing or {}
+  cam.framing.enabled = true
+  cam.distanceExplicit = false
   return cam
 end
 
@@ -73,6 +85,9 @@ end
 ---   cfg?    table,   -- the live config's `camera` section
 ---   phase?  string,  -- scripts/idle/lifecycle.lua phase id
 ---   manual? boolean, -- is the human driving?
+---   viewport? table, -- { width, height } of the game view (ui.screenSize); nil = 16:9
+---   fov?    number,  -- vertical field of view, radians (camera.getFieldOfView); nil = 60 deg
+---   interior? boolean, -- the player's cell is an interior (cell.isExterior == false)
 --- }
 --- @return { apply = boolean, reason? = string, pitch?, distance?, yaw? }
 function M.plan(input)
@@ -92,6 +107,18 @@ function M.plan(input)
     return { apply = false, reason = 'manual play owns the camera' }
   end
 
+  -- Interiors: roofs and walls hide the character from a high static camera, so hand over to a
+  -- third-person camera (it stops at the first wall). Config: camera.interior = { mode, pitch,
+  -- distance, enabled = false to opt out }.
+  local interiorCfg = type(cfg.interior) == 'table' and cfg.interior or {}
+  if input.interior == true and interiorCfg.enabled ~= false then
+    local pitch = num(interiorCfg.pitch, M.INTERIOR_PLAN.pitch)
+    local distance = num(interiorCfg.distance, M.INTERIOR_PLAN.distance)
+    distance = math.max(M.MIN_DISTANCE, math.min(M.MAX_DISTANCE, distance))
+    return { apply = true, mode = 'third', pitch = pitch, distance = distance,
+      yaw = num(interiorCfg.yaw, nil), place = 'interior' }
+  end
+
   local pitch = num(cfg.pitch, M.DEFAULT_PITCH)
   local distance = num(cfg.distance, M.DEFAULT_DISTANCE)
   if distance < M.MIN_DISTANCE then distance = M.MIN_DISTANCE end
@@ -104,6 +131,19 @@ function M.plan(input)
     plan.height = num(cfg.height, nil)
     -- a static camera has no character heading to follow, so it needs SOME yaw
     plan.yaw = num(cfg.yaw, 45 * M.RAD)
+    plan.place = 'exterior'
+    -- Framing: distance + a screen-space look-at shift from the viewport, unless the caller
+    -- pinned an explicit distance (`camera distance <u>`) or turned framing off.
+    local framing = type(cfg.framing) == 'table' and cfg.framing or nil
+    if framing and framing.enabled ~= false and cfg.distanceExplicit ~= true then
+      local frame = isoFraming.frame({
+        viewport = input.viewport, fov = input.fov, pitch = pitch, yaw = plan.yaw,
+        fraction = framing.fraction, anchor = framing.anchor,
+      })
+      plan.distance = math.max(M.MIN_DISTANCE, math.min(M.MAX_DISTANCE, frame.distance))
+      plan.lookOffset = frame.offset
+      plan.framed = frame
+    end
   end
   -- Optional fully-fixed orientation. Left nil by default so the camera keeps
   -- following the character's heading; set camera.yaw (radians) for a heading-

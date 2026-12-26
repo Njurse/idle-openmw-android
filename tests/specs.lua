@@ -48,6 +48,7 @@ return {
   'tests.spec.devVerbs_spec',
   'tests.spec.heartbeat_spec',
   'tests.spec.isoFollow_spec',
+  'tests.spec.isoFraming_spec',
   'tests.spec.theme_spec',
   'tests.spec.firstRun_spec',
   'tests.spec.trace_spec',
